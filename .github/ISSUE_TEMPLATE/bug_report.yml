@@ -1,0 +1,24 @@
+name: Bug report
+description: Report a reproducible issue without private information.
+body:
+  - type: markdown
+    attributes:
+      value: "Do not post actual grades, student names, school URLs, passwords, SMTP credentials, tokens, cookies, or browser profiles. Use a fictional example. For vulnerabilities, follow SECURITY.md."
+  - type: input
+    id: version
+    attributes:
+      label: Grade Delivery version and macOS version
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce (redacted)
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour and actual result
+    validations:
+      required: true

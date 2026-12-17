@@ -1,0 +1,148 @@
+# Grade Delivery
+
+**Your grades. Your device. Your inbox.**
+
+Grade Delivery is a private, on-demand macOS utility for students who are authorised to access their own ManageBac assessments. It reads visible assessment results in a dedicated local browser, compares them with the last successful check, and sends a clean email digest when a grade or teacher comment changes.
+
+No cloud account. No scheduled scraper. No subscription. No central grade database.
+
+> **Early release (v0.1.0):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
+
+## What you get
+
+| Feature | Behaviour |
+| --- | --- |
+| Manual grade checks | Open a Finder launcher whenever you want to check. |
+| Change detection | New grades, revised marks, visible comments and confirmed removals. |
+| Personal email delivery | Use your own authorised SMTP mailbox and recipient. |
+| Private records | Encrypted grade and notification payloads in local SQLite; metadata remains visible. |
+| Dedicated browser | Sign in normally; session data stays on your Mac. |
+| Independent test email | One fictional message, without accessing any grades. |
+| Delivery review | Uncertain SMTP results are not blindly retried. |
+
+## Requirements
+
+- macOS on Intel or Apple Silicon, on a version supported by the installed Python and Playwright releases.
+- Python 3.11 or later (3.12 recommended), installed from [python.org](https://www.python.org/downloads/macos/).
+- A student account at an HTTPS `*.managebac.com` school URL with the supported English-language Tasks & Deadlines interface.
+- Permission to run the application against your account; permission granted to another student does not cover you.
+- An authorised SMTP sender mailbox, a recipient address and its secure SMTP settings.
+- A network that allows outbound HTTPS and secure SMTP (465 or 587).
+
+Windows and Linux are **not currently supported** by the interactive app; the offline regression tests can run on Linux. No administrator access, hosting service or shared SMTP credentials are required. Installation downloads Python packages and Chromium, which may take a few minutes.
+
+## Quick start
+
+1. Download the source ZIP from the repository's **Code → Download ZIP** menu or clone the repository.
+2. Extract/open the folder. In Terminal, change to that folder and run:
+
+   ```bash
+   chmod +x *.command
+   open .
+   ```
+
+3. Double-click **Setup.command**. Enter the school URL, exact student profile name, and your own email settings. If Gatekeeper asks you to review the downloaded script, inspect its contents before opening; do not disable macOS security controls.
+4. Open **Test Email.command** and verify the fictional message arrived in your inbox (check spam if necessary).
+5. Open **Check Grades.command**, sign in normally if prompted and wait for the initial baseline. No historical grades are emailed on that first check.
+6. Open **Check Grades.command** whenever you want to check again. A digest is sent only if there are new changes or eligible queued notifications.
+
+### Your five launchers
+
+| File | Purpose |
+| --- | --- |
+| `Setup.command` | Create the virtual environment, install dependencies and configure the app. |
+| `Check Grades.command` | Perform one foreground collection and deliver eligible notifications. |
+| `Test Email.command` | Send one independent fictional email without opening ManageBac. |
+| `Configure.command` | Update email settings or SMTP password. |
+| `Review Email.command` | Resolve uncertain email deliveries after verifying provider records. |
+
+### Choose your email provider
+
+During Setup or Configure, enter **1** for custom SMTP (your domain or another mail provider), or **2** for Gmail. Gmail automatically uses `smtp.gmail.com`, port `465` (TLS), and your Gmail address as both username and sender. You only enter your Gmail address, optional display name and recipient, and a Google App Password. The recipient defaults to your Gmail address on a fresh setup. Enable Google 2-Step Verification, then generate an app password at <https://myaccount.google.com/apppasswords>. Do not enter your regular Google password. Some Google accounts do not permit app passwords; use an authorised custom SMTP mailbox instead. Spaces in pasted Gmail app passwords are removed automatically. Both options store the password in macOS Keychain. Use Test Email.command to verify delivery.
+
+### Example configuration (fictional)
+
+| Setting | Example |
+| --- | --- |
+| School origin | `https://example.managebac.com` |
+| Student profile | `Example Student` |
+| Sender email | `notifications@example.invalid` |
+| Display name | `Grade Delivery` |
+| SMTP hostname | `smtp.example.invalid` |
+| SMTP port | `465` (implicit TLS) or `587` (STARTTLS) |
+| SMTP username | As supplied by your mail provider |
+| SMTP password | Mailbox password or provider-issued app password |
+| Recipient | `student@example.invalid` |
+
+The example addresses above are intentionally non-deliverable. Use your actual authorised addresses. Some providers require an app-specific password or an approved sender alias. Grade Delivery does not supply or share a sender mailbox. Certificate validation is always enabled. Never publish your password, browser profile or database key.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Manual launcher] --> B[Dedicated local browser]
+    B --> C[Validate assessment snapshot]
+    C --> D[(Encrypted local records)]
+    D --> E{Changes?}
+    E -->|Yes| F[Durable email queue]
+    F --> G[Your TLS SMTP server]
+    G --> H[Your inbox]
+    E -->|No| I[Show current grades]
+```
+
+The collector uses ordinary browser navigation, not a school-wide API key, credential interception or an authentication bypass. Only class task tiles in the student view are read. It checks the school origin and the displayed profile name before processing. A missing row is not considered a grade removal; an explicit unassessed status must be observed twice before removal is reported. Unsupported formats cause the check to fail closed. No polling occurs after the launcher exits.
+
+## Privacy and account boundaries
+
+The default local data directory is `~/.grade-delivery/`:
+
+- `settings.json`: school, display name, SMTP host, username, sender and recipient; private file permissions, but not encrypted.
+- `browser/`: sensitive dedicated Chromium profile and session data.
+- `state.sqlite`: encrypted assessment/feedback payloads, private change history and encrypted mail queue. Task identifiers, timestamps and delivery metadata are not encrypted.
+- `run.lock`: prevents overlapping operations on the same data directory.
+
+The Fernet encryption key and SMTP password are stored in macOS Keychain under the service **Grade Delivery**. Keep the computer, profile and account private, enable FileVault, and store any backups securely. Email providers and recipients can read the email contents. Grade Delivery does not implement end-to-end email encryption. It has no telemetry, public dashboard or developer-controlled server. The only live service connections are the browser's normal login/student-page traffic and your configured SMTP server.
+
+Use a dedicated student account. Display-name verification is not a globally unique identity check, so do not switch accounts inside the dedicated browser. To configure a different student or school, use a separate data directory with the CLI; the existing database's account binding cannot be changed in place. Do not copy your old private project's database into this edition.
+
+## Troubleshooting
+
+| Issue | What to do |
+| --- | --- |
+| SMTP timeout | Check the exact provider hostname, VPN, network, firewall, and ports 465/587. |
+| Authentication rejected | Confirm the mailbox username and provider-required password/app password in Configure. |
+| Login requested | Sign in normally, including any school-required authentication. |
+| Account or page mismatch | Verify your exact school URL and student display name. Do not bypass the identity check. |
+| Unsupported assessment format | Stop; report the issue using a redacted fictional example, never actual student data. |
+| HTTP 429 / rate limit | Wait until the printed cooldown expires. Respect longer provider limits. |
+| Uncertain email | Verify inbox/provider records before using Review Email. Never retry blindly. |
+| Keychain unavailable | Unlock or restore the original Keychain item. Do not delete the database to fix a missing key. |
+| Missing browser | Rerun Setup to install the supported Chromium build. |
+
+A successful SMTP handoff is not a guarantee of inbox delivery. Failed definite deliveries remain in the local queue with a retry cooldown and are attempted on a future manual check. After repeated failures, an email requires review. If the collection itself fails, no new snapshot is committed.
+
+## Command-line interface
+
+After setup, from the project directory:
+
+```bash
+.venv/bin/python -m grade_delivery check
+.venv/bin/python -m grade_delivery configure
+.venv/bin/python test_email.py
+.venv/bin/python -m grade_delivery review
+.venv/bin/python -m grade_delivery --data-dir ~/.grade-delivery-other configure
+```
+
+When using a custom data directory, pass `--data-dir` to each CLI operation; the Finder launchers use the default directory.
+
+## Development
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+Offline tests use fictional records and mock SMTP transport. They do not contact ManageBac, Keychain or any real mail server. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). The optional GitHub CI workflow runs these offline tests only; it does not collect grades, run scheduled checks, read secrets or send email.
+
+Licensed under the [MIT License](LICENSE). ManageBac and related marks belong to their respective owners. Use is subject to school and platform rules; the software licence does not grant permission to access third-party services.
