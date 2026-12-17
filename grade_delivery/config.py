@@ -114,38 +114,38 @@ def ask(label: str, default: str = "") -> str:
     return input(label + (f" [{default}]" if default else "") + ": ").strip() or default
 
 
-def configure_email(school: str, student: str, previous: Settings | None = None):
-    print("\nEmail setup\n  1. Custom SMTP / domain email\n  2. Gmail (Google App Password)")
+def configure_email(school: str, student: str, previous: Settings | None = None, *, prompt=ask, notify=print):
+    notify("\nEmail setup\n  1. Custom SMTP / domain email\n  2. Gmail (Google App Password)")
     existing_gmail = bool(previous and previous.smtp_host.lower() == "smtp.gmail.com")
     while True:
-        choice = ask("Choose 1 or 2", "2" if existing_gmail else "1")
+        choice = prompt("Choose 1 or 2", "2" if existing_gmail else "1")
         if choice in ("1", "2"):
             break
-        print("Please enter 1 or 2.")
+        notify("Please enter 1 or 2.")
     gmail = choice == "2"
     if gmail:
-        sender = email_address(ask("Gmail address", previous.sender if existing_gmail else ""))
+        sender = email_address(prompt("Gmail address", previous.sender if existing_gmail else ""))
         if sender.rsplit("@", 1)[1].lower() != "gmail.com":
             raise ValueError("Use a gmail.com address, or choose custom SMTP for other providers.")
         host, port, user = "smtp.gmail.com", 465, sender
-        print("Use a Google App Password, not your normal Google password.")
-        print("Enable 2-Step Verification and create one at https://myaccount.google.com/apppasswords")
+        notify("Use a Google App Password, not your normal Google password.")
+        notify("Enable 2-Step Verification and create one at https://myaccount.google.com/apppasswords")
     else:
         prior = previous if not existing_gmail else None
-        sender = email_address(ask("Sender email", prior.sender if prior else ""))
-        host = ask("SMTP hostname (from your mail provider)", prior.smtp_host if prior else "")
-        port = int(ask("Secure SMTP port", str(prior.smtp_port if prior else 465)))
-        user = ask("SMTP username", prior.smtp_user if prior else sender)
+        sender = email_address(prompt("Sender email", prior.sender if prior else ""))
+        host = prompt("SMTP hostname (from your mail provider)", prior.smtp_host if prior else "")
+        port = int(prompt("Secure SMTP port", str(prior.smtp_port if prior else 465)))
+        user = prompt("SMTP username", prior.smtp_user if prior else sender)
     return Settings(
         installation_id=previous.installation_id if previous else str(uuid.uuid4()),
         school=school, student_name=student, smtp_host=host, smtp_port=port,
         smtp_user=user, sender=sender,
-        sender_name=ask("Sender display name", previous.sender_name if previous else "Grade Delivery"),
-        recipient=email_address(ask("Recipient email", previous.recipient if previous else sender)),
+        sender_name=prompt("Sender display name", previous.sender_name if previous else "Grade Delivery"),
+        recipient=email_address(prompt("Recipient email", previous.recipient if previous else sender)),
     ), gmail
 
 
-def configure(home: Path) -> Settings:
+def configure(home: Path, *, prompt=ask, secret=getpass.getpass, notify=print) -> Settings:
     if sys.platform != "darwin":
         raise RuntimeError("The interactive application currently requires macOS.")
     home = private_directory(home)
@@ -153,14 +153,14 @@ def configure(home: Path) -> Settings:
     previous = load_settings(home) if file.exists() else None
     if not previous and (home / "state.sqlite").exists():
         raise RuntimeError("Existing database has no settings. Restore settings and Keychain key; do not overwrite it.")
-    print("\nGrade Delivery · configuration\n")
-    print("Use only your own authorised student account and an authorised sender mailbox.")
-    school = previous.school if previous else school_url(ask("School ManageBac URL"))
-    student = previous.student_name if previous else ask("Exact student profile name")
+    notify("\nGrade Delivery · configuration\n")
+    notify("Use only your own authorised student account and an authorised sender mailbox.")
+    school = previous.school if previous else school_url(prompt("School ManageBac URL"))
+    student = previous.student_name if previous else prompt("Exact student profile name")
     if previous:
-        print(f"School: {school}\nStudent: {student}")
-        print("To use a different school/account, use a separate data directory.")
-    settings, gmail = configure_email(school, student, previous)
+        notify(f"School: {school}\nStudent: {student}")
+        notify("To use a different school/account, use a separate data directory.")
+    settings, gmail = configure_email(school, student, previous, prompt=prompt, notify=notify)
     if previous and (settings.sender != previous.sender or settings.recipient != previous.recipient):
         # Do not silently redirect queued private grade messages to a new address.
         from .store import Store
@@ -174,7 +174,7 @@ def configure(home: Path) -> Settings:
         previous.smtp_host, previous.smtp_port, previous.smtp_user, previous.sender
     ) == (settings.smtp_host, settings.smtp_port, settings.smtp_user, settings.sender)
     label = "Google App Password" if gmail else "SMTP password"
-    password = getpass.getpass(label + (" (blank to retain existing password): " if same_login else ": "))
+    password = secret(label + (" (blank to retain existing password): " if same_login else ": "))
     if gmail:
         password = "".join(password.split())
     if not password and not same_login:
@@ -190,5 +190,5 @@ def configure(home: Path) -> Settings:
         json.dump(asdict(settings), fp, indent=2)
         fp.write("\n")
     temp.replace(file)
-    print("Configuration saved. Password and encryption key are in macOS Keychain.")
+    notify("Configuration saved. Password and encryption key are in macOS Keychain.")
     return settings
