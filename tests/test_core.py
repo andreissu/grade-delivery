@@ -12,7 +12,7 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet, InvalidToken
 
 from grade_delivery.config import Settings, school_url, email_address, configure_email
-from grade_delivery.source import Incomplete, parse_score
+from grade_delivery.source import Incomplete, parse_score, is_login_page, fetch, Limited, Expired
 from grade_delivery.store import Store
 from grade_delivery.mailer import build_message, send, result, test_event, Uncertain
 from grade_delivery.__main__ import retry_after
@@ -219,5 +219,45 @@ class MailTests(unittest.TestCase):
         self.assertEqual(retry_after("120"), 3600)
         self.assertEqual(retry_after("7200"), 7200)
         self.assertEqual(retry_after("invalid"), 3600)
+
+class BrowserModeTests(unittest.TestCase):
+    def test_login_origin(self):
+        self.assertTrue(is_login_page(SCHOOL+"/login", SCHOOL))
+        self.assertFalse(is_login_page("https://other.invalid/login", SCHOOL))
+        self.assertFalse(is_login_page(SCHOOL+"/student/tasks", SCHOOL))
+
+    def test_headless_success(self):
+        with tempfile.TemporaryDirectory() as d, patch("grade_delivery.source.sync_playwright") as pw, patch("grade_delivery.source.check_page"), patch("grade_delivery.source.collect", return_value=["fictional"]):
+            launch=pw.return_value.__enter__.return_value.chromium.launch_persistent_context
+            ctx=launch.return_value
+            page=ctx.pages.__getitem__.return_value
+            page.url=SCHOOL+"/student/tasks"
+            page.goto.return_value.status=200
+            self.assertEqual(fetch(settings(),Path(d)),["fictional"])
+            self.assertTrue(launch.call_args.kwargs["headless"])
+            launch.assert_called_once()
+            ctx.close.assert_called_once()
+
+    def test_login_reopens_visible(self):
+        from unittest.mock import MagicMock
+        with tempfile.TemporaryDirectory() as d, patch("grade_delivery.source.sync_playwright") as pw, patch("grade_delivery.source.check_page"), patch("grade_delivery.source.collect", return_value=["fictional"]):
+            launch=pw.return_value.__enter__.return_value.chromium.launch_persistent_context
+            hidden,visible=MagicMock(),MagicMock()
+            launch.side_effect=[hidden,visible]
+            for ctx in (hidden,visible):
+                page=ctx.pages.__getitem__.return_value
+                page.url=SCHOOL+"/login"
+                page.goto.return_value.status=200
+            self.assertEqual(fetch(settings(),Path(d)),["fictional"])
+            self.assertEqual([x.kwargs["headless"] for x in launch.call_args_list],[True,False])
+            hidden.close.assert_called_once()
+            visible.pages.__getitem__.return_value.wait_for_url.assert_called_once()
+
+    def test_access_denial_does_not_retry(self):
+        with tempfile.TemporaryDirectory() as d, patch("grade_delivery.source.sync_playwright") as pw:
+            launch=pw.return_value.__enter__.return_value.chromium.launch_persistent_context
+            launch.return_value.pages.__getitem__.return_value.goto.return_value.status=403
+            with self.assertRaises(Expired): fetch(settings(),Path(d))
+            launch.assert_called_once()
 
 if __name__ == "__main__": unittest.main()
