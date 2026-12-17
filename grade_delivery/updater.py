@@ -144,8 +144,9 @@ class Updater:
             status="Grade Delivery is not installed in your Applications folder."
         ttk.Label(body,text=status,wraplength=500).pack(anchor="w",pady=(8,14))
         self.previews=tk.BooleanVar(value=bool(self.current and version(self.current)[0]==0))
-        ttk.Checkbutton(body,text="Include early-access releases",variable=self.previews,
-                        command=self.invalidate).pack(anchor="w")
+        self.channel_button=ttk.Checkbutton(body,text="Include early-access releases",variable=self.previews,
+                        command=self.invalidate)
+        self.channel_button.pack(anchor="w")
         self.status=tk.StringVar(value="Check for an update. No GitHub account is required.")
         ttk.Label(body,textvariable=self.status,wraplength=500,justify="left").pack(anchor="w",fill="x",pady=18)
         bar=ttk.Frame(body);bar.pack(fill="x")
@@ -165,6 +166,7 @@ class Updater:
         else:self.root.destroy()
     def work(self,fn):
         self.busy=True
+        self.channel_button.configure(state="disabled")
         self.check_button.configure(state="disabled")
         self.install_button.configure(state="disabled")
         def worker():
@@ -202,6 +204,7 @@ class Updater:
                 kind,payload=self.events.get_nowait()
                 if kind=="status":self.status.set(payload);continue
                 self.busy=False
+                self.channel_button.configure(state="normal")
                 self.check_button.configure(state="normal" if self.current else "disabled")
                 if kind=="error":
                     self.status.set("Update stopped: "+payload)
