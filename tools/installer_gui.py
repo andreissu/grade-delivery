@@ -50,4 +50,6 @@ class Installer:
         except queue.Empty:pass
         self.root.after(100,self.poll)
 if __name__=="__main__":
-    root=tk.Tk();Installer(root);root.mainloop()
+    from grade_delivery.macos_name import set_application_name
+    set_application_name("Install Grade Delivery")
+    root=tk.Tk(className="Install Grade Delivery");Installer(root);root.mainloop()
