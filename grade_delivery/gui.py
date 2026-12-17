@@ -38,7 +38,11 @@ class App:
         style.configure("GD.Horizontal.TProgressbar",background=p["green"],troughcolor=p["pale"],bordercolor=p["pale"],lightcolor=p["green"],darkcolor=p["green"])
         shell=tk.Frame(root,bg=p["bg"]);shell.pack(fill="both",expand=True)
         nav=tk.Frame(shell,bg=p["sidebar"],width=218);nav.pack(side="left",fill="y");nav.pack_propagate(False)
-        tk.Label(nav,text="GD",font=("Helvetica Neue",22,"bold"),bg="#386752",fg="white",padx=12,pady=8).pack(anchor="w",padx=23,pady=(28,15))
+        try:
+            self.brand=tk.PhotoImage(file=str(__import__("pathlib").Path(__file__).with_name("brand.png"))).subsample(2,2)
+            tk.Label(nav,image=self.brand,bg=p["sidebar"],borderwidth=0).pack(anchor="w",padx=23,pady=(24,12))
+        except tk.TclError:
+            tk.Label(nav,text="GD",font=("Helvetica Neue",22,"bold"),bg="#386752",fg="white",padx=12,pady=8).pack(anchor="w",padx=23,pady=(28,15))
         tk.Label(nav,text="Grade Delivery",font=("Helvetica Neue",18,"bold"),bg=p["sidebar"],fg="white").pack(anchor="w",padx=23)
         tk.Label(nav,text="Your private grade inbox.",font=("Helvetica Neue",11),bg=p["sidebar"],fg="#B6CDC0").pack(anchor="w",padx=23,pady=(5,30))
         tk.Label(nav,text="WORKSPACE",font=("Helvetica Neue",10,"bold"),bg=p["sidebar"],fg="#A4BFAF").pack(anchor="w",padx=23,pady=(0,6))
