@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2 — standalone updater
+
+- Separate Update Grade Delivery.app with manual release checks, optional early-access updates and explicit installation confirmation.
+- Public GitHub releases require no account or Git installation; expected release asset, SHA-256 and archive version/layout are validated.
+- Reuse compatible installed Python and Chromium; stage replacement application bundles and preserve previous bundles for rollback.
+- Keep existing settings, Keychain entries, browser profile and grade history unchanged.
+- Offline updater regression tests added; actual macOS update and published-asset installation require live verification.
+
 ## 0.2.1 — session persistence hotfix and interface refresh
 
 - Redesigned desktop workspace with a forest-green sidebar, ivory background, focused primary actions, progress indicator and separate activity views.
