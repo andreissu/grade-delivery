@@ -14,31 +14,82 @@ class App:
         self.busy=False
         self.events=queue.Queue()
         root.title("Grade Delivery")
-        root.geometry("780x570")
-        root.minsize(630,430)
+        root.geometry("1000x680")
+        root.minsize(820,570)
         root.protocol("WM_DELETE_WINDOW", self.close)
-        body=ttk.Frame(root,padding=24)
-        body.pack(fill="both",expand=True)
-        ttk.Label(body,text="Grade Delivery",font=("TkDefaultFont",25,"bold")).pack(anchor="w")
-        ttk.Label(body,text="Your grades. Your device. Your inbox.").pack(anchor="w",pady=(0,18))
-        self.state=tk.StringVar()
-        ttk.Label(body,textvariable=self.state).pack(anchor="w",pady=(0,10))
-        bar=ttk.Frame(body)
-        bar.pack(fill="x",pady=(0,12))
+        self.palette = dict(bg="#F4F3EE", paper="#FFFFFF", ink="#20382F",
+                            muted="#66766D", green="#225B45", pale="#E5EFE8",
+                            line="#DCE3DC", sidebar="#173A30")
+        p=self.palette
+        root.configure(bg=p["bg"])
+        style=ttk.Style(root)
+        style.theme_use("clam")
+        style.configure("GD.TButton",font=("Helvetica Neue",12,"bold"),padding=(13,11),
+                        background=p["paper"],foreground=p["ink"],bordercolor=p["line"],relief="flat")
+        style.map("GD.TButton",background=[("active",p["pale"]),("disabled",p["bg"])],
+                  foreground=[("disabled",p["muted"])])
+        style.configure("Primary.GD.TButton",background=p["green"],foreground="white",bordercolor=p["green"])
+        style.map("Primary.GD.TButton",background=[("active","#34765B"),("disabled","#9BAFA3")],
+                  foreground=[("disabled","white")])
+        style.configure("Nav.GD.TButton",background=p["sidebar"],foreground="#EAF2ED",
+                        bordercolor=p["sidebar"],anchor="w",padding=(13,13))
+        style.map("Nav.GD.TButton",background=[("active","#305648"),("disabled",p["sidebar"])],
+                  foreground=[("disabled","#91ADA0")])
+        style.configure("GD.Horizontal.TProgressbar",background=p["green"],troughcolor=p["pale"],bordercolor=p["pale"],lightcolor=p["green"],darkcolor=p["green"])
+        shell=tk.Frame(root,bg=p["bg"]);shell.pack(fill="both",expand=True)
+        nav=tk.Frame(shell,bg=p["sidebar"],width=218);nav.pack(side="left",fill="y");nav.pack_propagate(False)
+        tk.Label(nav,text="GD",font=("Helvetica Neue",22,"bold"),bg="#386752",fg="white",padx=12,pady=8).pack(anchor="w",padx=23,pady=(28,15))
+        tk.Label(nav,text="Grade Delivery",font=("Helvetica Neue",18,"bold"),bg=p["sidebar"],fg="white").pack(anchor="w",padx=23)
+        tk.Label(nav,text="Your private grade inbox.",font=("Helvetica Neue",11),bg=p["sidebar"],fg="#B6CDC0").pack(anchor="w",padx=23,pady=(5,30))
+        tk.Label(nav,text="WORKSPACE",font=("Helvetica Neue",10,"bold"),bg=p["sidebar"],fg="#A4BFAF").pack(anchor="w",padx=23,pady=(0,6))
         self.buttons=[]
-        for title,callback in [("Check grades",lambda:self.run("check")),("Test email",lambda:self.run("test-email")),("Configuration",self.settings),("Review email",self.review),("Grade history",self.history)]:
-            b=ttk.Button(bar,text=title,command=callback)
-            b.pack(side="left",padx=(0,5))
-            self.buttons.append(b)
-        pane=ttk.Frame(body);pane.pack(fill="both",expand=True)
-        self.output=tk.Text(pane,wrap="word",font=("TkDefaultFont",13),padx=12,pady=12,state="disabled")
+        for title,callback in [("Overview",self.overview),("Grade history",self.history),("Email review",self.review),("Configuration",self.settings)]:
+            b=ttk.Button(nav,text=title,command=callback,style="Nav.GD.TButton")
+            b.pack(fill="x",padx=10,pady=2);self.buttons.append(b)
+        tk.Label(nav,text="PRIVATE BY DESIGN",font=("Helvetica Neue",10,"bold"),bg=p["sidebar"],fg="#B6CDC0").pack(side="bottom",anchor="w",padx=23,pady=(0,23))
+        tk.Label(nav,text=f"macOS  /  v{__version__}",font=("Helvetica Neue",11),bg=p["sidebar"],fg="#EAF2ED").pack(side="bottom",anchor="w",padx=23,pady=(0,7))
+        body=tk.Frame(shell,bg=p["bg"],padx=30,pady=25);body.pack(side="left",fill="both",expand=True)
+        tk.Label(body,text="YOUR WORKSPACE",font=("Helvetica Neue",10,"bold"),bg=p["bg"],fg=p["green"]).pack(anchor="w")
+        self.heading=tk.StringVar(value="Overview")
+        tk.Label(body,textvariable=self.heading,font=("Helvetica Neue",30,"bold"),bg=p["bg"],fg=p["ink"]).pack(anchor="w",pady=(4,4))
+        self.state=tk.StringVar()
+        tk.Label(body,textvariable=self.state,font=("Helvetica Neue",12),bg=p["bg"],fg=p["muted"],anchor="w",wraplength=550,justify="left").pack(fill="x",pady=(0,20))
+        hero=tk.Frame(body,bg=p["paper"],highlightbackground=p["line"],highlightthickness=1,padx=19,pady=17);hero.pack(fill="x",pady=(0,15))
+        tk.Label(hero,text="Check for new grades",font=("Helvetica Neue",17,"bold"),bg=p["paper"],fg=p["ink"]).pack(anchor="w")
+        tk.Label(hero,text="One check, only when you choose. Updates go to your inbox.",font=("Helvetica Neue",11),bg=p["paper"],fg=p["muted"],wraplength=520,justify="left").pack(anchor="w",pady=(5,13))
+        bar=tk.Frame(hero,bg=p["paper"]);bar.pack(fill="x")
+        for title,command,sty in [("Check grades","check","Primary.GD.TButton"),("Send test email","test-email","GD.TButton")]:
+            b=ttk.Button(bar,text=title,command=lambda cmd=command:self.run(cmd),style=sty)
+            b.pack(side="left",padx=(0,9));self.buttons.append(b)
+        self.activity=tk.StringVar(value="Ready")
+        status=tk.Frame(body,bg=p["bg"]);status.pack(fill="x",pady=(0,9))
+        self.section=tk.StringVar(value="Activity")
+        tk.Label(status,textvariable=self.section,font=("Helvetica Neue",15,"bold"),bg=p["bg"],fg=p["ink"]).pack(side="left")
+        tk.Label(status,textvariable=self.activity,font=("Helvetica Neue",11,"bold"),bg=p["bg"],fg=p["green"]).pack(side="right")
+        self.progress=ttk.Progressbar(body,mode="indeterminate",style="GD.Horizontal.TProgressbar")
+        pane=tk.Frame(body,bg=p["paper"],highlightbackground=p["line"],highlightthickness=1);pane.pack(fill="both",expand=True)
+        self.output=tk.Text(pane,wrap="word",font=("Helvetica Neue",12),padx=16,pady=15,state="disabled",
+                            bg=p["paper"],fg=p["ink"],borderwidth=0,highlightthickness=0,spacing3=5,
+                            selectbackground=p["pale"],selectforeground=p["ink"])
+        self.output.tag_configure("heading",font=("Helvetica Neue",13,"bold"),foreground=p["green"],spacing1=8)
+        self.output.tag_configure("error",foreground="#A43D35")
+        self.output.tag_configure("muted",foreground=p["muted"])
         scroll=ttk.Scrollbar(pane,command=self.output.yview)
         self.output.configure(yscrollcommand=scroll.set)
         self.output.pack(side="left",fill="both",expand=True);scroll.pack(side="right",fill="y")
-        ttk.Label(body,text=f"v{__version__}  •  Local only  •  No scheduled checks").pack(anchor="w",pady=(12,0))
+        tk.Label(body,text="Local storage  •  No background checks  •  Your own email provider",font=("Helvetica Neue",10),bg=p["bg"],fg=p["muted"]).pack(anchor="w",pady=(12,0))
         self.refresh()
-        self.append("Ready. Configure your account if this is your first installation.\n")
+        self.overview()
         root.after(100,self.poll)
+    def overview(self):
+        self.heading.set("Overview")
+        self.section.set("Activity")
+        self.clear()
+        self.append("Welcome to Grade Delivery.\n")
+        self.append("Check grades to retrieve your latest assessments, or send a fictional test email to verify delivery.\n")
+        self.append("Your credentials and records stay on this Mac.\n")
+    def clear(self):
+        self.output.configure(state="normal");self.output.delete("1.0","end");self.output.configure(state="disabled")
     def refresh(self):
         try:
             s=load_settings(DEFAULT_HOME)
@@ -46,9 +97,18 @@ class App:
         except Exception:
             self.state.set("Setup required • choose Configuration")
     def append(self,text):
-        self.output.configure(state="normal");self.output.insert("end",text);self.output.see("end");self.output.configure(state="disabled")
+        tag = "error" if any(word in text.lower() for word in ("failed:", "stopped.", "check stopped:")) else "heading" if text.startswith(("Retrieved ", "No changes", "Baseline established", "Recorded changes", "Stored grades", "SMTP accepted")) else None
+        self.output.configure(state="normal")
+        self.output.insert("end",text,tag or ())
+        self.output.see("end");self.output.configure(state="disabled")
     def set_busy(self,busy):
         self.busy=busy
+        if busy:
+            self.activity.set("Working…")
+            self.progress.pack(fill="x",before=self.output.master,pady=(0,8))
+            self.progress.start(12)
+        else:
+            self.progress.stop();self.progress.pack_forget();self.activity.set("Ready")
         for button in self.buttons: button.configure(state="disabled" if busy else "normal")
     def close(self):
         if self.busy:
@@ -59,6 +119,7 @@ class App:
         if not (DEFAULT_HOME/"settings.json").exists():
             self.settings()
             if not (DEFAULT_HOME/"settings.json").exists():return
+        self.heading.set("Overview");self.section.set("Check results" if command=="check" else "Email test");self.clear()
         self.set_busy(True);self.append("\n"+("Checking grades…" if command=="check" else "Sending fictional test email…")+"\n")
         def worker():
             try:
@@ -89,6 +150,7 @@ class App:
         except BlockingIOError:messagebox.showwarning("Busy","Another Grade Delivery operation is running.",parent=self.root)
         except Exception as e:messagebox.showerror("Operation stopped",type(e).__name__+": check configuration, Keychain and local data permissions.",parent=self.root)
     def settings(self):
+        self.heading.set("Configuration");self.section.set("Setup activity");self.clear()
         def prompt(label,default=""):
             if label=="Choose 1 or 2":label="Email provider: 1 = Custom SMTP; 2 = Gmail"
             v=simpledialog.askstring("Configuration",label,initialvalue=default,parent=self.root)
@@ -103,6 +165,7 @@ class App:
             self.refresh()
         self.locked(action)
     def review(self):
+        self.heading.set("Email review");self.section.set("Delivery records");self.clear()
         def action(home):
             from .store import Store
             s=load_settings(home);key=keychain_get(s.installation_id,"data-key")
@@ -119,6 +182,7 @@ class App:
                 store.resolve(mid,decision=="DELIVERED");self.append("Review saved. Any approved retry occurs on a later manual check.\n")
         self.locked(action)
     def history(self):
+        self.heading.set("Grade history");self.section.set("Saved assessments");self.clear()
         def action(home):
             from .store import Store
             from .mailer import result
