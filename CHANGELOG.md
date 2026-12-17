@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.3 — graphical installation and branding
+
+- Finder-based installer with an Install/Update action, progress output and confirmation that both apps exist.
+- Original macOS-style green envelope/checkmark icon and matching updater icon; desktop sidebar branding.
+- Software updates shortcut in the main sidebar opens the separate updater.
+- Manual GitHub workflow builds the installer ZIP and checks installation and upgrade in an isolated macOS home directory before optional release publication.
+- Python with Tk remains a prerequisite; the installer links to the official graphical Python installer if missing. Apple notarisation is not included.
+- Live installation and icon rendering still require verification.
+
 ## 0.2.2 — standalone updater
 
 - Separate Update Grade Delivery.app with manual release checks, optional early-access updates and explicit installation confirmation.
