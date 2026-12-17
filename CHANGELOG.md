@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.2.1 — session persistence hotfix
+## 0.2.1 — session persistence hotfix and interface refresh
+
+- Redesigned desktop workspace with a forest-green sidebar, ivory background, focused primary actions, progress indicator and separate activity views.
 
 - Restore the consistent visible Chromium mode from v0.1.0 after repeated sign-in was reported in v0.2.0.
 - Preserve the existing profile, Keychain entries and grade database.
