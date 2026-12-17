@@ -6,7 +6,7 @@ Grade Delivery is a private, on-demand macOS utility for students who are author
 
 No cloud account. No scheduled scraper. No subscription. No central grade database.
 
-> **Early release (v0.2.1):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
+> **Early release (v0.2.2):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
 
 ## What you get
 
@@ -36,6 +36,14 @@ Windows and Linux are **not currently supported** by the interactive app; the of
 Download and extract the release. Open Terminal in the extracted directory, inspect `install.sh`, then run `bash install.sh`. It installs a single **Grade Delivery.app** in your home Applications folder. Open it from Finder. Use Configuration, Test email, Check grades, Grade history and Review email from the window. Python 3.11+ with Tk is required. The installer does not need sudo, and the app is not Apple-notarised; review any Gatekeeper warning according to Apple's instructions. Close the app before installing an update.
 
 Updates preserve `~/.grade-delivery/settings.json`, the browser profile, database and the existing Keychain service and installation ID. macOS may ask you to approve Keychain access again. The browser uses one consistent visible Chromium mode and the existing profile, because switching to headless mode caused repeated sign-in on a tested installation. If already signed in, you may minimise the window while the check finishes. Access denials, identity mismatches and rate limits stop the check. Other SSO redirect layouts may need separate support.
+
+## Updating without Git or a GitHub account
+
+Version 0.2.2 installs a separate **Update Grade Delivery.app** in your home Applications folder alongside the main app. Quit Grade Delivery, open the updater, choose Check for updates, and confirm Download and update. The updater reads the public release list only when requested. It includes early-access releases by default for 0.x installations; you can turn that off. Only a strictly newer version, with the expected official release asset and SHA-256 digest, is offered. The archive is verified before it is extracted and installed. This is a digest check using GitHub's HTTPS metadata, not independent code signing or Apple notarisation.
+
+Compatible Python and Chromium installations are reused. If dependencies are incompatible or missing, the installer creates a separate runtime so a previous app can retain its original environment. The main and updater app bundles are staged and the previous bundles retained in `~/Library/Application Support/Grade Delivery/backups/`. Your private data directory and Keychain are never migrated or deleted by the updater. No scheduled updater, login, git clone or token is required. GitHub may impose public API rate limits. If an update is interrupted or cannot be verified, quit the app and use the official release ZIP's `bash install.sh --update` instead; do not disable macOS security controls. A stale installer lock may need removal only after verifying no installer process is active.
+
+**Maintainers:** publish a release tag `vX.Y.Z` and upload the asset `Grade-Delivery-vX.Y.Z-macOS.zip` built with `git archive --format=zip --prefix=grade-delivery/ HEAD`. The package version in `grade_delivery/__init__.py` and installer bundle version must match the tag. GitHub must report the asset's SHA-256 digest for automated installation. Do not upload a local working directory, private data or a ZIP with a different layout. An earlier release without this updater requires one final manual installation.
 
 ## Quick start (legacy CLI launchers)
 
@@ -107,7 +115,7 @@ The default local data directory is `~/.grade-delivery/`:
 - `state.sqlite`: encrypted assessment/feedback payloads, private change history and encrypted mail queue. Task identifiers, timestamps and delivery metadata are not encrypted.
 - `run.lock`: prevents overlapping operations on the same data directory.
 
-The Fernet encryption key and SMTP password are stored in macOS Keychain under the service **Grade Delivery**. Keep the computer, profile and account private, enable FileVault, and store any backups securely. Email providers and recipients can read the email contents. Grade Delivery does not implement end-to-end email encryption. It has no telemetry, public dashboard or developer-controlled server. The only live service connections are the browser's normal login/student-page traffic and your configured SMTP server.
+The Fernet encryption key and SMTP password are stored in macOS Keychain under the service **Grade Delivery**. Keep the computer, profile and account private, enable FileVault, and store any backups securely. Email providers and recipients can read the email contents. Grade Delivery does not implement end-to-end email encryption. It has no telemetry, public dashboard or developer-controlled server. The only live service connections are the browser's normal login/student-page traffic, your configured SMTP server, and public GitHub release metadata/assets when you explicitly use the separate updater. Installation or dependency repair may also fetch Python packages and Chromium. The updater does not transmit grades, email settings or Keychain values.
 
 Use a dedicated student account. Display-name verification is not a globally unique identity check, so do not switch accounts inside the dedicated browser. To configure a different student or school, use a separate data directory with the CLI; the existing database's account binding cannot be changed in place. Do not copy your old private project's database into this edition.
 
