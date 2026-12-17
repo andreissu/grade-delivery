@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 — session persistence hotfix
+
+- Restore the consistent visible Chromium mode from v0.1.0 after repeated sign-in was reported in v0.2.0.
+- Preserve the existing profile, Keychain entries and grade database.
+- No automatic headless retry; users can minimise the browser after identity verification.
+- Actual session persistence requires confirmation on macOS.
+
 ## 0.2.0 — desktop preview
 
 - Single locally installed Tk desktop application and user-local installer.
