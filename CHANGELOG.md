@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.4 — macOS menu branding
+
+- Set the native macOS process name and Tk application class before creating the first window, so the app menu uses the Grade Delivery name rather than Python.
+- Apply matching names to the installer and standalone updater.
+- No changes to grade collection, database, Keychain or login profile.
+- Menu-bar rendering requires confirmation on a real Mac.
+
 ## 0.2.3 — graphical installation and branding
 
 - Finder-based installer with an Install/Update action, progress output and confirmation that both apps exist.
