@@ -226,7 +226,7 @@ class BrowserModeTests(unittest.TestCase):
         self.assertFalse(is_login_page("https://other.invalid/login", SCHOOL))
         self.assertFalse(is_login_page(SCHOOL+"/student/tasks", SCHOOL))
 
-    def test_headless_success(self):
+    def test_persistent_session_success(self):
         with tempfile.TemporaryDirectory() as d, patch("grade_delivery.source.sync_playwright") as pw, patch("grade_delivery.source.check_page"), patch("grade_delivery.source.collect", return_value=["fictional"]):
             launch=pw.return_value.__enter__.return_value.chromium.launch_persistent_context
             ctx=launch.return_value
@@ -234,24 +234,22 @@ class BrowserModeTests(unittest.TestCase):
             page.url=SCHOOL+"/student/tasks"
             page.goto.return_value.status=200
             self.assertEqual(fetch(settings(),Path(d)),["fictional"])
-            self.assertTrue(launch.call_args.kwargs["headless"])
+            self.assertFalse(launch.call_args.kwargs["headless"])
             launch.assert_called_once()
             ctx.close.assert_called_once()
 
-    def test_login_reopens_visible(self):
-        from unittest.mock import MagicMock
+    def test_login_waits_in_same_context(self):
         with tempfile.TemporaryDirectory() as d, patch("grade_delivery.source.sync_playwright") as pw, patch("grade_delivery.source.check_page"), patch("grade_delivery.source.collect", return_value=["fictional"]):
             launch=pw.return_value.__enter__.return_value.chromium.launch_persistent_context
-            hidden,visible=MagicMock(),MagicMock()
-            launch.side_effect=[hidden,visible]
-            for ctx in (hidden,visible):
-                page=ctx.pages.__getitem__.return_value
-                page.url=SCHOOL+"/login"
-                page.goto.return_value.status=200
+            ctx=launch.return_value
+            page=ctx.pages.__getitem__.return_value
+            page.url=SCHOOL+"/login"
+            page.goto.return_value.status=200
             self.assertEqual(fetch(settings(),Path(d)),["fictional"])
-            self.assertEqual([x.kwargs["headless"] for x in launch.call_args_list],[True,False])
-            hidden.close.assert_called_once()
-            visible.pages.__getitem__.return_value.wait_for_url.assert_called_once()
+            self.assertFalse(launch.call_args.kwargs["headless"])
+            launch.assert_called_once()
+            page.wait_for_url.assert_called_once()
+            ctx.close.assert_called_once()
 
     def test_access_denial_does_not_retry(self):
         with tempfile.TemporaryDirectory() as d, patch("grade_delivery.source.sync_playwright") as pw:
