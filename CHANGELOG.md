@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 — desktop preview
+
+- Single locally installed Tk desktop application and user-local installer.
+- Headless browser checks with visible normal school login when required.
+- Existing data directory and Keychain identifiers unchanged.
+- Legacy CLI launchers remain available.
+
+Live macOS desktop installation, Keychain access and headless session persistence still require verification.
+
 ## 0.1.0 — initial public source edition
 
 - Configurable HTTPS ManageBac school origin and student name.
