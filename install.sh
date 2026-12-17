@@ -1,6 +1,7 @@
 #!/bin/bash
 # User-local installation or update; no sudo or security overrides.
 set -euo pipefail
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 cd "$(dirname "$0")"
 update_only=0
 no_open=0
@@ -22,7 +23,7 @@ if ! mkdir "$lock" 2>/dev/null; then echo "Another installer is running (or a pr
 stage=""
 cleanup() { if [[ -n "$stage" ]]; then rm -rf "$stage"; fi; rmdir "$lock" 2>/dev/null || true; }
 trap cleanup EXIT
-version="0.2.2"
+version="0.2.3"
 if [[ -e "$app" ]]; then
   bundle_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")
   if [[ "$bundle_id" != org.grade-delivery.desktop ]]; then echo "Unexpected application at target path."; exit 1; fi
@@ -61,7 +62,7 @@ fi
 if compatible "$active"; then
   echo "Reusing installed Python dependencies and Chromium."
 else
-  PYTHON="$(command -v python3 || true)"
+  PYTHON="${GRADE_INSTALL_PYTHON:-$(command -v python3 || true)}"
   if [[ -z "$PYTHON" ]]; then echo "Install Python 3.11+ from python.org."; exit 1; fi
   "$PYTHON" -c 'import sys, tkinter; assert sys.version_info >= (3,11)' || { echo "Install Python 3.11+ with Tk from python.org."; exit 1; }
   envdir="$(mktemp -d "$runtime/venv-XXXXXX")"
@@ -71,10 +72,15 @@ else
   "$active" -m playwright install chromium
 fi
 stage="$(mktemp -d "$HOME/Applications/.grade-delivery.XXXXXX")"
+"$active" tools/make_icons.py "$stage/icons"
 build_bundle() {
   local target="$1" name="$2" module="$3" ident="$4"
   mkdir -p "$target/Contents/MacOS" "$target/Contents/Resources"
   cp -R grade_delivery "$target/Contents/Resources/"
+  local icon="GradeDelivery"
+  if [[ "$module" == grade_delivery.updater ]]; then icon="GradeUpdater"; fi
+  cp "$stage/icons/$icon.icns" "$target/Contents/Resources/AppIcon.icns"
+  cp "$stage/icons/$icon.png" "$target/Contents/Resources/grade_delivery/brand.png"
   printf '%s\n' "$active" > "$target/Contents/Resources/runtime-path"
   printf '%s\n' "$module" > "$target/Contents/Resources/module"
   cat > "$target/Contents/MacOS/GradeDelivery" <<'LAUNCH'
@@ -93,7 +99,8 @@ LAUNCH
 <key>CFBundleDisplayName</key><string>$name</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>4</string>
+<key>CFBundleVersion</key><string>5</string>
+<key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
@@ -125,6 +132,12 @@ if ! mv "$stage/updater.app" "$updater"; then
   [[ ! -e "$backupdir/updater.app" ]] || mv "$backupdir/updater.app" "$updater"
   exit 1
 fi
+for bundle in "$app" "$updater"; do
+  /usr/bin/plutil -lint "$bundle/Contents/Info.plist"
+  [[ -x "$bundle/Contents/MacOS/GradeDelivery" ]] || exit 1
+  /usr/bin/touch "$bundle"
+done
 echo "Installed Grade Delivery $version and Update Grade Delivery."
+echo "Both apps are located in: $HOME/Applications"
 echo "Existing ~/.grade-delivery settings and Keychain items were not changed."
-if [[ "$no_open" == 0 ]]; then open "$app"; fi
+if [[ "$no_open" == 0 ]]; then /usr/bin/open "$HOME/Applications"; /usr/bin/open "$app"; fi
