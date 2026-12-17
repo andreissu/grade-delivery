@@ -47,7 +47,7 @@ class App:
         tk.Label(nav,text="Your private grade inbox.",font=("Helvetica Neue",11),bg=p["sidebar"],fg="#B6CDC0").pack(anchor="w",padx=23,pady=(5,30))
         tk.Label(nav,text="WORKSPACE",font=("Helvetica Neue",10,"bold"),bg=p["sidebar"],fg="#A4BFAF").pack(anchor="w",padx=23,pady=(0,6))
         self.buttons=[]
-        for title,callback in [("Overview",self.overview),("Grade history",self.history),("Email review",self.review),("Configuration",self.settings)]:
+        for title,callback in [("Overview",self.overview),("Grade history",self.history),("Email review",self.review),("Configuration",self.settings),("Software updates",self.open_updater)]:
             b=ttk.Button(nav,text=title,command=callback,style="Nav.GD.TButton")
             b.pack(fill="x",padx=10,pady=2);self.buttons.append(b)
         tk.Label(nav,text="PRIVATE BY DESIGN",font=("Helvetica Neue",10,"bold"),bg=p["sidebar"],fg="#B6CDC0").pack(side="bottom",anchor="w",padx=23,pady=(0,23))
@@ -85,6 +85,13 @@ class App:
         self.refresh()
         self.overview()
         root.after(100,self.poll)
+    def open_updater(self):
+        from pathlib import Path
+        path=Path.home()/"Applications"/"Update Grade Delivery.app"
+        if not (path/"Contents"/"Info.plist").is_file():
+            messagebox.showwarning("Updater not installed","Download the current official release and open Install Grade Delivery.app.",parent=self.root)
+            return
+        subprocess.Popen(["/usr/bin/open",str(path)])
     def overview(self):
         self.heading.set("Overview")
         self.section.set("Activity")
