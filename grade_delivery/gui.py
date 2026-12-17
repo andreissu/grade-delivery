@@ -124,11 +124,16 @@ class App:
             from .mailer import result
             s=load_settings(home);key=keychain_get(s.installation_id,"data-key")
             with Store(home/"state.sqlite",key,s.school,s.student_name) as store:
-                self.append("\nStored grade history:\n")
+                self.append("\nStored grades:\n")
                 # Use the store's encrypted payload decoder, not raw database output.
                 for row in store.db.execute("SELECT v FROM tasks ORDER BY id"):
                     item=store.unpack(row[0])
                     self.append(f"{item['subject']} | {item['title']} | {result(item)}\n")
+                self.append("\nRecorded changes:\n")
+                from datetime import datetime
+                for when,payload in store.db.execute("SELECT t,v FROM history ORDER BY t DESC,rowid DESC"):
+                    label,old,item=store.unpack(payload)
+                    self.append(f"{datetime.fromtimestamp(when).astimezone():%Y-%m-%d %H:%M} | {label} | {item['title']} | {result(item)}\n")
         self.locked(action)
 
 def main():
