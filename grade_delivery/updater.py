@@ -15,8 +15,6 @@ import urllib.request
 import urllib.parse
 import zipfile
 from pathlib import Path, PurePosixPath
-import tkinter as tk
-from tkinter import ttk, messagebox
 
 REPOSITORY = "andreissu/grade-delivery"
 RELEASES = "https://api.github.com/repos/" + REPOSITORY + "/releases?per_page=100"
@@ -35,7 +33,9 @@ def installed_version(app=APP):
         info = plistlib.load(f)
     if info.get("CFBundleIdentifier") != "org.grade-delivery.desktop":
         raise ValueError("Unrecognised installed application")
-    return info["CFBundleShortVersionString"]
+    current = info["CFBundleShortVersionString"]
+    version(current)
+    return current
 
 def choose_release(releases, current, previews=False):
     candidates = []
@@ -142,7 +142,8 @@ class Updater:
         except Exception:
             self.current=None
             status="Grade Delivery is not installed in your Applications folder."
-        ttk.Label(body,text=status,wraplength=500).pack(anchor="w",pady=(8,14))
+        self.installed=tk.StringVar(value=status)
+        ttk.Label(body,textvariable=self.installed,wraplength=500).pack(anchor="w",pady=(8,14))
         self.previews=tk.BooleanVar(value=bool(self.current and version(self.current)[0]==0))
         self.channel_button=ttk.Checkbutton(body,text="Include early-access releases",variable=self.previews,
                         command=self.invalidate)
@@ -217,6 +218,7 @@ class Updater:
                     else:self.status.set("No newer compatible release with a verified ZIP was found.")
                 else:
                     self.current=payload[1].removeprefix("v")
+                    self.installed.set("Installed version: "+self.current)
                     self.candidate=None
                     self.status.set("Updated to "+self.current+". You can now open Grade Delivery.")
                     if messagebox.askyesno("Update complete","Open Grade Delivery now?",parent=self.root):
@@ -225,6 +227,9 @@ class Updater:
         self.root.after(100,self.poll)
 
 def main():
+    global tk, ttk, messagebox
+    import tkinter as tk
+    from tkinter import ttk, messagebox
     root=tk.Tk();Updater(root);root.mainloop()
 
 if __name__=="__main__":main()
