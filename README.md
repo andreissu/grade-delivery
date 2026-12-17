@@ -6,7 +6,7 @@ Grade Delivery is a private, on-demand macOS utility for students who are author
 
 No cloud account. No scheduled scraper. No subscription. No central grade database.
 
-> **Early release (v0.1.0):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
+> **Early release (v0.2.0):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
 
 ## What you get
 
@@ -31,7 +31,13 @@ No cloud account. No scheduled scraper. No subscription. No central grade databa
 
 Windows and Linux are **not currently supported** by the interactive app; the offline regression tests can run on Linux. No administrator access, hosting service or shared SMTP credentials are required. Installation downloads Python packages and Chromium, which may take a few minutes.
 
-## Quick start
+## Desktop app (recommended)
+
+Download and extract the release. Open Terminal in the extracted directory, inspect `install.sh`, then run `bash install.sh`. It installs a single **Grade Delivery.app** in your home Applications folder. Open it from Finder. Use Configuration, Test email, Check grades, Grade history and Review email from the window. Python 3.11+ with Tk is required. The installer does not need sudo, and the app is not Apple-notarised; review any Gatekeeper warning according to Apple's instructions. Close the app before installing an update.
+
+Updates preserve `~/.grade-delivery/settings.json`, the browser profile, database and the existing Keychain service and installation ID. macOS may ask you to approve Keychain access again. The browser first checks in headless mode; a normal school login redirect opens a visible sign-in window. Access denials, identity mismatches and rate limits stop the check without a visible retry. Other SSO redirect layouts may need separate support.
+
+## Quick start (legacy CLI launchers)
 
 1. Download the source ZIP from the repository's **Code → Download ZIP** menu or clone the repository.
 2. Extract/open the folder. In Terminal, change to that folder and run:
