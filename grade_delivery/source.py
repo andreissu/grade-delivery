@@ -133,10 +133,6 @@ def collect(page, settings: Settings, limits: list[str] | None = None):
     return list(found.values())
 
 
-class SignInRequired(Exception):
-    """Normal school sign-in is needed, not an access denial."""
-
-
 def is_login_page(url: str, school: str) -> bool:
     page = urlsplit(url)
     origin = urlsplit(school)
@@ -145,35 +141,30 @@ def is_login_page(url: str, school: str) -> bool:
 
 
 def fetch(settings: Settings, profile: Path):
+    # Keep one consistent browser mode and profile across checks.
+    # Headless session reuse is not reliable on all school deployments.
     profile = private_directory(profile)
     with sync_playwright() as pw:
-        def attempt(headless):
-            context = pw.chromium.launch_persistent_context(
-                str(profile), headless=headless, chromium_sandbox=True, locale="en-GB")
-            limits = []
-            root_host = urlsplit(settings.school).hostname
-            def observe(response):
-                if response.status == 429 and urlsplit(response.url).hostname == root_host:
-                    limits.append(response.headers.get("retry-after", ""))
-            context.on("response", observe)
-            try:
-                page = context.pages[0] if context.pages else context.new_page()
-                response = page.goto(settings.school + "/student/tasks_and_deadlines",
-                                     wait_until="domcontentloaded", timeout=45000)
-                check_response(response)
-                if is_login_page(page.url, settings.school):
-                    if headless:
-                        raise SignInRequired()
-                    print("Sign in normally in the browser. The check will continue once you return to your school.", flush=True)
-                    page.wait_for_url(settings.school + "/student/**", timeout=300000)
-                check_page(page, settings)
-                return collect(page, settings, limits)
-            finally:
-                context.close()
-                if limits:
-                    raise Limited(limits[0])
+        context = pw.chromium.launch_persistent_context(
+            str(profile), headless=False, chromium_sandbox=True, locale="en-GB")
+        limits = []
+        root_host = urlsplit(settings.school).hostname
+        def observe(response):
+            if response.status == 429 and urlsplit(response.url).hostname == root_host:
+                limits.append(response.headers.get("retry-after", ""))
+        context.on("response", observe)
         try:
-            return attempt(True)
-        except SignInRequired:
-            print("Sign-in required; opening the browser.", flush=True)
-            return attempt(False)
+            page = context.pages[0] if context.pages else context.new_page()
+            response = page.goto(settings.school + "/student/tasks_and_deadlines",
+                                 wait_until="domcontentloaded", timeout=45000)
+            check_response(response)
+            if is_login_page(page.url, settings.school):
+                print("Sign in normally in the browser. The check will continue once you return to your school.", flush=True)
+                page.wait_for_url(settings.school + "/student/**", timeout=300000)
+            check_page(page, settings)
+            print("Student session verified. You can minimise the browser while grades are retrieved.", flush=True)
+            return collect(page, settings, limits)
+        finally:
+            context.close()
+            if limits:
+                raise Limited(limits[0])
