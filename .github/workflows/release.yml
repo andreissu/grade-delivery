@@ -1,0 +1,54 @@
+name: Build macOS release
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a new early-access GitHub release after checks pass
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate source and run offline tests
+        run: |
+          python -m pip install -r requirements.txt
+          python -m compileall -q grade_delivery tools
+          bash -n install.sh tools/installer-launch.sh
+          python -m unittest discover -s tests -v
+      - name: Build Finder installer ZIP
+        run: python -m tools.package_release
+      - name: Verify install and upgrade in an isolated home
+        run: |
+          export GRADE_INSTALL_PYTHON="$(command -v python)"
+          export HOME="$(mktemp -d)"
+          export PLAYWRIGHT_BROWSERS_PATH="$HOME/browsers"
+          bash install.sh --no-open
+          for app in "Grade Delivery" "Update Grade Delivery"; do
+            test -x "$HOME/Applications/$app.app/Contents/MacOS/GradeDelivery"
+            test -s "$HOME/Applications/$app.app/Contents/Resources/AppIcon.icns"
+            /usr/bin/plutil -lint "$HOME/Applications/$app.app/Contents/Info.plist"
+          done
+          mkdir -p "$HOME/.grade-delivery"
+          printf 'fictional sentinel\n' > "$HOME/.grade-delivery/installation-test"
+          bash install.sh --update --no-open
+          grep -qx 'fictional sentinel' "$HOME/.grade-delivery/installation-test"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macOS-release
+          path: dist/Grade-Delivery-*-macOS.zip
+          if-no-files-found: error
+      - name: Publish new prerelease
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(python -c 'from grade_delivery import __version__; print(__version__)')"
+          gh release create "v$version" "dist/Grade-Delivery-v$version-macOS.zip" --target "$GITHUB_SHA" --title "Grade Delivery v$version — macOS" --prerelease --notes "Download the macOS ZIP, extract it, and double-click Install Grade Delivery.app. Includes separate updater, custom app icons and preserved local settings. Python 3.11+ with Tk is required. Unsigned early-access software."
