@@ -133,28 +133,47 @@ def collect(page, settings: Settings, limits: list[str] | None = None):
     return list(found.values())
 
 
+class SignInRequired(Exception):
+    """Normal school sign-in is needed, not an access denial."""
+
+
+def is_login_page(url: str, school: str) -> bool:
+    page = urlsplit(url)
+    origin = urlsplit(school)
+    return (page.scheme, page.netloc) == (origin.scheme, origin.netloc) and (
+        page.path == "/login" or page.path.startswith("/login/"))
+
+
 def fetch(settings: Settings, profile: Path):
     profile = private_directory(profile)
     with sync_playwright() as pw:
-        context = pw.chromium.launch_persistent_context(str(profile), headless=False,
-                                                        chromium_sandbox=True, locale="en-GB")
-        limits = []
-        root_host = urlsplit(settings.school).hostname
-        def observe(response):
-            if response.status == 429 and urlsplit(response.url).hostname == root_host:
-                limits.append(response.headers.get("retry-after", ""))
-        context.on("response", observe)
-        try:
-            page = context.pages[0] if context.pages else context.new_page()
-            response = page.goto(settings.school + "/student/tasks_and_deadlines", wait_until="domcontentloaded", timeout=45000)
-            if response and response.status in (429, 401, 403):
+        def attempt(headless):
+            context = pw.chromium.launch_persistent_context(
+                str(profile), headless=headless, chromium_sandbox=True, locale="en-GB")
+            limits = []
+            root_host = urlsplit(settings.school).hostname
+            def observe(response):
+                if response.status == 429 and urlsplit(response.url).hostname == root_host:
+                    limits.append(response.headers.get("retry-after", ""))
+            context.on("response", observe)
+            try:
+                page = context.pages[0] if context.pages else context.new_page()
+                response = page.goto(settings.school + "/student/tasks_and_deadlines",
+                                     wait_until="domcontentloaded", timeout=45000)
                 check_response(response)
-            if not page.url.startswith(settings.school + "/student/"):
-                print("Sign in normally in the browser. The check will continue once you return to your school.")
-                page.wait_for_url(settings.school + "/student/**", timeout=300000)
-            check_page(page, settings)
-            return collect(page, settings, limits)
-        finally:
-            context.close()
-            if limits:
-                raise Limited(limits[0])
+                if is_login_page(page.url, settings.school):
+                    if headless:
+                        raise SignInRequired()
+                    print("Sign in normally in the browser. The check will continue once you return to your school.", flush=True)
+                    page.wait_for_url(settings.school + "/student/**", timeout=300000)
+                check_page(page, settings)
+                return collect(page, settings, limits)
+            finally:
+                context.close()
+                if limits:
+                    raise Limited(limits[0])
+        try:
+            return attempt(True)
+        except SignInRequired:
+            print("Sign-in required; opening the browser.", flush=True)
+            return attempt(False)
