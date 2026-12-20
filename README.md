@@ -6,7 +6,13 @@ Grade Delivery is a private, on-demand macOS utility for students who are author
 
 No required cloud account. No scheduled scraper. No subscription. No developer-controlled grade database. DPDash is optional.
 
-> **Early release (v0.3.4):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
+> **Early release (v0.4.0):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
+
+### Desktop settings
+
+Open **Configuration** for the student account and email form. Choose Gmail (Google App Password) or Custom SMTP, enter the delivery details, then select **Save changes**. Blank passwords retain existing credentials when the mailbox login is unchanged. **Send test email** sends one fictional message to your saved recipient after changes are saved. Existing school/account identity remains locked to protect local history.
+
+The **DPDash integration** page separates API-key verification from enabling grade sync. It also includes a saved connection status, refreshable subject dropdowns, and a disconnect control. Verification and mapping do not upload grades; the next manual check performs sync.
 
 ## What you get
 
@@ -42,9 +48,9 @@ Updates preserve `~/.grade-delivery/settings.json`, the browser profile, databas
 
 1. In [DPDash](https://dpdash.andreisisu.com/), open **Settings → API & Integrations** and confirm your PIN there.
 2. Create a separate key named **Grade Delivery** with **Add grades**, **Read subjects**, and **Read grades** enabled. Copy the key when shown. Do not share it or paste your PIN into Grade Delivery.
-3. In Grade Delivery, select **DPDash integration** in the sidebar, choose **1 — Connect / replace API key**, paste the key, and confirm the displayed DPDash account is yours. The key is stored in macOS Keychain, not in settings.json or the repo.
+3. In Grade Delivery, select **DPDash integration** in the sidebar, paste the key, click **Verify key**, then **Connect & enable sync** after confirming the displayed account is yours. The key is stored in macOS Keychain, not in settings.json or the repo.
 4. Select **Check grades**. Existing local assessments and all currently visible graded assignments are considered on the first successful check, even if email has already established a baseline. Every later manual check also reconciles the local grade history. Email delivery continues separately.
-5. Inspect the DPDash results in Grade Delivery and your DPDash gradebook. Open or return to DPDash to refresh. If subjects are unmatched, use **DPDash integration → 2 — Map unmatched subjects**, then check again.
+5. Inspect the DPDash results in Grade Delivery and your DPDash gradebook. Open or return to DPDash to refresh. If subjects are unmatched, use **DPDash integration → Refresh subjects**, choose matches from the dropdowns, and **Save subject mappings**, then check again.
 
 The integration reads your DPDash gradebook to avoid reimporting existing entries, and uses a stable ManageBac assessment ID with every write. Exact manual matches are skipped; conflicting title/subject matches are flagged for review instead of creating a possible duplicate. Assignment due dates (not marking or import dates) are used. Grades missing a verified date, a supported score, or an unambiguous subject mapping are reported and not fabricated. Grade Delivery reads the due date beside the clock icon on the Tasks & Deadlines list, including all Show More pages. If the year is hidden, it uses the local date and the chronological order of the Past, Upcoming and Overdue views to resolve the year. Only missing dates or historical tasks no longer listed use exact-ID calendar recovery (up to 24 previous months and three future months); individual assignment pages are not opened. Historical records are enriched when their exact calendar entry is still visible; otherwise they require a previously captured due date. Letter-marked TOK assessment grades are supported; the final TOK core grade is not modified. When the source category matches one of your DPDash categories it is used; otherwise DPDash uses its documented default category, which you can edit in DPDash to correct the weight.
 

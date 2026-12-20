@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 — Desktop configuration redesign
+
+- Replace sequential configuration prompts with dedicated, scrollable native settings pages, Gmail or Custom SMTP provider selection, masked passwords, and inline save/test feedback.
+- Verify DPDash keys before explicitly enabling grade sync; refresh and save subject mappings using dropdowns, or disconnect without deleting grades.
+- Perform Keychain and network operations off the UI thread while preserving the existing run lock, encrypted history, account identity and delivery safeguards.
+- Retain advanced CLI configuration and all existing credentials.
+
 ## 0.3.4 — macOS application menu name
 
 - Use "Sisu's MB Collect" next to the Apple menu in both the main app and updater.

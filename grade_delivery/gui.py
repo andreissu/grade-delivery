@@ -4,7 +4,7 @@ import os, sys, subprocess, threading, queue, fcntl
 import tkinter as tk
 from tkinter import ttk, simpledialog, messagebox
 from . import __version__
-from .config import DEFAULT_HOME, private_directory, configure, load_settings, keychain_get
+from .config import DEFAULT_HOME, private_directory, load_settings, keychain_get
 
 class Cancelled(Exception): pass
 
@@ -37,6 +37,8 @@ class App:
                   foreground=[("disabled","#91ADA0")])
         style.configure("GD.Horizontal.TProgressbar",background=p["green"],troughcolor=p["pale"],bordercolor=p["pale"],lightcolor=p["green"],darkcolor=p["green"])
         shell=tk.Frame(root,bg=p["bg"]);shell.pack(fill="both",expand=True)
+        self.shell=shell
+        self.form_page=None
         nav=tk.Frame(shell,bg=p["sidebar"],width=218);nav.pack(side="left",fill="y");nav.pack_propagate(False)
         try:
             self.brand=tk.PhotoImage(file=str(__import__("pathlib").Path(__file__).with_name("brand.png"))).subsample(2,2)
@@ -53,6 +55,7 @@ class App:
         tk.Label(nav,text="PRIVATE BY DESIGN",font=("Helvetica Neue",10,"bold"),bg=p["sidebar"],fg="#B6CDC0").pack(side="bottom",anchor="w",padx=23,pady=(0,23))
         tk.Label(nav,text=f"macOS  /  v{__version__}",font=("Helvetica Neue",11),bg=p["sidebar"],fg="#EAF2ED").pack(side="bottom",anchor="w",padx=23,pady=(0,7))
         body=tk.Frame(shell,bg=p["bg"],padx=30,pady=25);body.pack(side="left",fill="both",expand=True)
+        self.body=body
         tk.Label(body,text="YOUR WORKSPACE",font=("Helvetica Neue",10,"bold"),bg=p["bg"],fg=p["green"]).pack(anchor="w")
         self.heading=tk.StringVar(value="Overview")
         tk.Label(body,textvariable=self.heading,font=("Helvetica Neue",30,"bold"),bg=p["bg"],fg=p["ink"]).pack(anchor="w",pady=(4,4))
@@ -92,7 +95,24 @@ class App:
             messagebox.showwarning("Updater not installed","Download the current official release and open Install Grade Delivery.app.",parent=self.root)
             return
         subprocess.Popen(["/usr/bin/open",str(path)])
+    def show_workspace(self):
+        if self.form_page is not None:
+            self.form_page.destroy()
+            self.form_page=None
+        if not self.body.winfo_manager():
+            self.body.pack(side="left",fill="both",expand=True)
+
+    def show_form(self, page):
+        if self.busy:return
+        if self.form_page is not None:
+            self.form_page.destroy()
+        self.body.pack_forget()
+        self.form_page=page(self.shell,self,DEFAULT_HOME)
+        self.form_page.pack(side="left",fill="both",expand=True)
+
     def overview(self):
+        if self.busy:return
+        self.show_workspace()
         self.heading.set("Overview")
         self.section.set("Activity")
         self.clear()
@@ -129,7 +149,8 @@ class App:
         if self.busy:return
         if not (DEFAULT_HOME/"settings.json").exists():
             self.settings()
-            if not (DEFAULT_HOME/"settings.json").exists():return
+            return
+        self.show_workspace()
         self.heading.set("Overview");self.section.set("Check results" if command=="check" else "Email test");self.clear()
         self.set_busy(True);self.append("\n"+("Checking grades…" if command=="check" else "Sending fictional test email…")+"\n")
         def worker():
@@ -161,83 +182,14 @@ class App:
         except BlockingIOError:messagebox.showwarning("Busy","Another Grade Delivery operation is running.",parent=self.root)
         except Exception as e:messagebox.showerror("Operation stopped",type(e).__name__+": check configuration, Keychain and local data permissions.",parent=self.root)
     def settings(self):
-        self.heading.set("Configuration");self.section.set("Setup activity");self.clear()
-        def prompt(label,default=""):
-            if label=="Choose 1 or 2":label="Email provider: 1 = Custom SMTP; 2 = Gmail"
-            v=simpledialog.askstring("Configuration",label,initialvalue=default,parent=self.root)
-            if v is None:raise Cancelled()
-            return v.strip() or default
-        def secret(label):
-            v=simpledialog.askstring("Email password",label,show="•",parent=self.root)
-            if v is None:raise Cancelled()
-            return v
-        def action(home):
-            configure(home,prompt=prompt,secret=secret,notify=lambda s:self.append(s+"\n"))
-            self.refresh()
-        self.locked(action)
+        from .settings_ui import EmailPage
+        self.show_form(EmailPage)
     def dpdash(self):
-        self.heading.set("DPDash integration");self.section.set("Connection settings");self.clear()
-        if not (DEFAULT_HOME/"settings.json").exists():
-            self.append("Configure Grade Delivery first.\n");return
-        def action(home):
-            from .store import Store, graded
-            from .config import keychain_save
-            from .dpdash import Client, APIError, DOCS, find_subject
-            s=load_settings(home);key=keychain_get(s.installation_id,"data-key")
-            with Store(home/"state.sqlite",key,s.school,s.student_name) as store:
-                config=store.get("dpdash",{}) or {}
-                enabled=config.get("enabled",False)
-                self.append("Connected to "+config["account"]+"\n" if enabled else "Not connected. Email checks still work.\n")
-                self.append("Create your own key in DPDash → Settings → API & Integrations. Enable Add grades, Read subjects and Read grades.\n"+DOCS+"\n")
-                choice=simpledialog.askstring("DPDash integration",
-                    "1 — Connect / replace API key\n2 — Map unmatched subjects\n3 — Disable integration\n\nEnter a number (Cancel to leave unchanged).",
-                    initialvalue="2" if enabled else "1",parent=self.root)
-                if choice=="3":
-                    with store.db: store.put("dpdash",dict(config,enabled=False))
-                    self.append("DPDash disabled. Revoke the key in DPDash Settings if no longer needed.\n")
-                    return
-                try:
-                    if choice=="1":
-                        import webbrowser
-                        if messagebox.askyesno("Create API key","Open the DPDash developer instructions?",parent=self.root):
-                            webbrowser.open(DOCS)
-                        token=simpledialog.askstring("DPDash API key","Paste your personal dpd_ key (not your PIN).",show="•",parent=self.root)
-                        if not token:return
-                        token=token.strip()
-                        client=Client(token);account=client.account()
-                        subjects=client.subjects()
-                        if not messagebox.askyesno("Connect DPDash",
-                            f"Send your ManageBac assessment titles, marks and due dates to DPDash account {account}? The first check also imports historical grades. Existing emails are unchanged.",
-                            parent=self.root):return
-                        keychain_save(s.installation_id,"dpdash-api-key",token)
-                        config=dict(enabled=True,account=account,mapping=config.get("mapping",{}) if config.get("account")==account else {})
-                        with store.db:store.put("dpdash",config)
-                        self.append("Connected. Run Check grades for the first import.\n")
-                    elif choice=="2" and enabled:
-                        client=Client(keychain_get(s.installation_id,"dpdash-api-key"))
-                        if client.account()!=config["account"]:raise APIError("Account mismatch; reconnect.")
-                        subjects=client.subjects()
-                    else:return
-                    mapping=dict(config.get("mapping",{}))
-                    rows=[store.unpack(v) for (v,) in store.db.execute("SELECT v FROM tasks")]
-                    unique={r["subject"]:r for r in rows if graded(r)}
-                    offered="\n".join(f"{x['id']} — {x['name']} {x.get('level','')}" for x in subjects)
-                    for name,row in sorted(unique.items()):
-                        match=find_subject(row,subjects,mapping)
-                        if match and choice=="1":continue
-                        value=simpledialog.askstring("Match DPDash subject",
-                            f"ManageBac: {name}\nEnter the matching DPDash subject ID, or leave blank to skip.\n\n{offered}",
-                            initialvalue=match["id"] if match else "",parent=self.root)
-                        if value is None:break
-                        value=value.strip()
-                        if value in {x["id"] for x in subjects}:mapping[name]=value
-                        elif value:self.append("Invalid subject ID; mapping unchanged.\n")
-                    with store.db:store.put("dpdash",dict(config,mapping=mapping))
-                    self.append("Subject mapping saved. Unmatched subjects will be reported during checks.\n")
-                except APIError as exc:
-                    messagebox.showerror("DPDash connection",str(exc),parent=self.root)
-        self.locked(action)
+        from .settings_ui import DPDashPage
+        self.show_form(DPDashPage)
     def review(self):
+        if self.busy:return
+        self.show_workspace()
         self.heading.set("Email review");self.section.set("Delivery records");self.clear()
         def action(home):
             from .store import Store
@@ -255,6 +207,8 @@ class App:
                 store.resolve(mid,decision=="DELIVERED");self.append("Review saved. Any approved retry occurs on a later manual check.\n")
         self.locked(action)
     def history(self):
+        if self.busy:return
+        self.show_workspace()
         self.heading.set("Grade history");self.section.set("Saved assessments");self.clear()
         def action(home):
             from .store import Store

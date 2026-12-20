@@ -161,6 +161,28 @@ def configure(home: Path, *, prompt=ask, secret=getpass.getpass, notify=print) -
         notify(f"School: {school}\nStudent: {student}")
         notify("To use a different school/account, use a separate data directory.")
     settings, gmail = configure_email(school, student, previous, prompt=prompt, notify=notify)
+    same_login = previous is not None and (
+        previous.smtp_host, previous.smtp_port, previous.smtp_user, previous.sender
+    ) == (settings.smtp_host, settings.smtp_port, settings.smtp_user, settings.sender)
+    label = "Google App Password" if gmail else "SMTP password"
+    password = secret(label + (" (blank to retain existing password): " if same_login else ": "))
+    return save_settings(home, settings, password, previous=previous, notify=notify)
+
+
+def save_settings(home: Path, settings: Settings, password: str, *, previous: Settings | None, notify=print) -> Settings:
+    """Shared persistence for CLI and desktop forms. Caller holds run.lock."""
+    if sys.platform != "darwin":
+        raise RuntimeError("The interactive application currently requires macOS.")
+    home = private_directory(home)
+    file = home / "settings.json"
+    current = load_settings(home) if file.exists() else None
+    if current != previous:
+        raise ValueError("Settings changed elsewhere. Reopen Configuration and try again.")
+    if previous is None and (home / "state.sqlite").exists():
+        raise RuntimeError("Existing database has no settings. Restore settings before continuing.")
+    if previous and (settings.installation_id, settings.school, settings.student_name) != (
+            previous.installation_id, previous.school, previous.student_name):
+        raise ValueError("The saved school and student cannot be changed in this data directory.")
     if previous and (settings.sender != previous.sender or settings.recipient != previous.recipient):
         # Do not silently redirect queued private grade messages to a new address.
         from .store import Store
@@ -173,8 +195,7 @@ def configure(home: Path, *, prompt=ask, secret=getpass.getpass, notify=print) -
     same_login = previous is not None and (
         previous.smtp_host, previous.smtp_port, previous.smtp_user, previous.sender
     ) == (settings.smtp_host, settings.smtp_port, settings.smtp_user, settings.sender)
-    label = "Google App Password" if gmail else "SMTP password"
-    password = secret(label + (" (blank to retain existing password): " if same_login else ": "))
+    gmail = settings.smtp_host.lower() == "smtp.gmail.com"
     if gmail:
         password = "".join(password.split())
     if not password and not same_login:
@@ -192,3 +213,4 @@ def configure(home: Path, *, prompt=ask, secret=getpass.getpass, notify=print) -
     temp.replace(file)
     notify("Configuration saved. Password and encryption key are in macOS Keychain.")
     return settings
+
