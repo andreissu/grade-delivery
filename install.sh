@@ -23,7 +23,7 @@ if ! mkdir "$lock" 2>/dev/null; then echo "Another installer is running (or a pr
 stage=""
 cleanup() { if [[ -n "$stage" ]]; then rm -rf "$stage"; fi; rmdir "$lock" 2>/dev/null || true; }
 trap cleanup EXIT
-version="0.3.3"
+version="0.3.4"
 if [[ -e "$app" ]]; then
   bundle_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")
   if [[ "$bundle_id" != org.grade-delivery.desktop ]]; then echo "Unexpected application at target path."; exit 1; fi
@@ -95,11 +95,11 @@ LAUNCH
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>GradeDelivery</string>
 <key>CFBundleIdentifier</key><string>$ident</string>
-<key>CFBundleName</key><string>$name</string>
+<key>CFBundleName</key><string>Sisu's MB Collect</string>
 <key>CFBundleDisplayName</key><string>$name</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>10</string>
+<key>CFBundleVersion</key><string>11</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

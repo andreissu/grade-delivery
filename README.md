@@ -6,7 +6,7 @@ Grade Delivery is a private, on-demand macOS utility for students who are author
 
 No required cloud account. No scheduled scraper. No subscription. No developer-controlled grade database. DPDash is optional.
 
-> **Early release (v0.3.3):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
+> **Early release (v0.3.4):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
 
 ## What you get
 

@@ -35,6 +35,8 @@ jobs:
             test -x "$HOME/Applications/$app.app/Contents/MacOS/GradeDelivery"
             test -s "$HOME/Applications/$app.app/Contents/Resources/AppIcon.icns"
             /usr/bin/plutil -lint "$HOME/Applications/$app.app/Contents/Info.plist"
+            test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleName' "$HOME/Applications/$app.app/Contents/Info.plist")" = "Sisu's MB Collect"
+            test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleDisplayName' "$HOME/Applications/$app.app/Contents/Info.plist")" = "$app"
           done
           mkdir -p "$HOME/.grade-delivery"
           printf 'fictional sentinel\n' > "$HOME/.grade-delivery/installation-test"

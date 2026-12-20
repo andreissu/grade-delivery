@@ -275,9 +275,12 @@ class App:
 
 def main():
     if sys.platform!="darwin":raise SystemExit("macOS required.")
-    from .macos_name import set_application_name
-    set_application_name("Grade Delivery")
-    root=tk.Tk(className="Grade Delivery");App(root);root.mainloop()
+    from .macos_name import APPLICATION_NAME, set_application_name, install_application_menu
+    set_application_name()
+    root = tk.Tk(className=APPLICATION_NAME)
+    app = App(root)
+    install_application_menu(root, app.close, "Grade Delivery")
+    root.mainloop()
 
 if __name__=="__main__":main()
 

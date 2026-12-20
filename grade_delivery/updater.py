@@ -230,8 +230,12 @@ def main():
     global tk, ttk, messagebox
     import tkinter as tk
     from tkinter import ttk, messagebox
-    from .macos_name import set_application_name
-    set_application_name("Update Grade Delivery")
-    root=tk.Tk(className="Update Grade Delivery");Updater(root);root.mainloop()
+    from .macos_name import APPLICATION_NAME, set_application_name, install_application_menu
+    set_application_name()
+    root = tk.Tk(className=APPLICATION_NAME)
+    app = Updater(root)
+    install_application_menu(root, app.close, "Update Grade Delivery")
+    root.mainloop()
 
 if __name__=="__main__":main()
+

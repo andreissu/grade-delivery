@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.4 — macOS application menu name
+
+- Use "Sisu's MB Collect" next to the Apple menu in both the main app and updater.
+- Set Cocoa bundle metadata in memory before launching Tk and supply an explicit application menu to avoid the Python launcher name.
+- Keep the existing Finder app names, bundle identifiers, configuration and Keychain items unchanged.
+
 ## 0.3.3 — Direct Tasks & Deadlines date extraction
 
 - Read the deadline beside the clock icon directly on every task card, across all Show More pages.
