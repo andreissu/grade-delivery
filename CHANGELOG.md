@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 — DPDash connection hotfix
+
+- Identify HTTPS requests using the Grade Delivery product/version User-Agent rather than Python’s default signature, which Cloudflare rejected with HTTP 403 / Error 1010.
+- Distinguish scope, invalid key and Cloudflare errors with safe endpoint-specific diagnostics. GET requests no longer send an unnecessary Content-Type.
+- Preserve saved configuration, private grade history and email delivery.
+
 ## 0.3.0 — DPDash integration
 
 - Optional DPDash connection with a personal Keychain-backed API key, account confirmation and subject mapping.

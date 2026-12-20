@@ -9,11 +9,13 @@ from datetime import date
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
+from . import __version__
 from .config import keychain_get
 from .store import graded
 
 BASE = "https://dpdash-api.madebysisu.workers.dev/api/v1"
 SOURCE = "Grade Delivery"
+USER_AGENT = f"GradeDelivery/{__version__} (+https://github.com/andreissu/grade-delivery)"
 SCOPES = {"grades:write", "subjects:read", "grades:read"}
 DOCS = "https://dpdash.andreisisu.com/developers/"
 
@@ -42,10 +44,15 @@ class Client:
         for attempt in range(2):
             time.sleep(max(0, 1.05 - (time.monotonic() - self.last_request)))
             self.last_request = time.monotonic()
-            req = Request(BASE + path, headers={
+            headers = {
                 "Authorization": "Bearer " + self.token,
-                "Accept": "application/json", "Content-Type": "application/json",
-            }, data=json.dumps(body, allow_nan=False).encode() if body is not None else None)
+                "Accept": "application/json",
+                "User-Agent": USER_AGENT,
+            }
+            if body is not None:
+                headers["Content-Type"] = "application/json"
+            req = Request(BASE + path, headers=headers,
+                          data=json.dumps(body, allow_nan=False).encode() if body is not None else None)
             try:
                 with self.opener.open(req, timeout=20) as response:
                     return json.load(response)
@@ -58,8 +65,26 @@ class Client:
                     if 0 <= seconds <= 120:
                         time.sleep(max(1, seconds))
                         continue
-                # Never include response contents or request headers in logs.
-                raise APIError(f"DPDash returned HTTP {exc.code}.", exc.code) from None
+                # Extract only recognized error codes. Never log response bodies,
+                # authorization headers or echoed account/credential values.
+                reason = ""
+                try:
+                    data = json.loads(exc.read(8192))
+                    if isinstance(data, dict):
+                        error = data.get("error")
+                        code = error.get("code") if isinstance(error, dict) else None
+                        if data.get("cloudflare_error") is True and data.get("error_code") == 1010:
+                            reason = " Cloudflare blocked the app's client signature (Error 1010). Contact the DPDash administrator."
+                        elif code == "insufficient_scope":
+                            reason = " Enable Add grades, Read subjects and Read grades on your API key."
+                        elif code in ("invalid_api_key", "revoked_api_key", "missing_api_key"):
+                            reason = " Check that the DPDash key is active and correctly copied."
+                        elif code == "https_required":
+                            reason = " The server requires HTTPS."
+                except (ValueError, OSError):
+                    pass
+                endpoint = path.split("?", 1)[0]
+                raise APIError(f"DPDash {endpoint} returned HTTP {exc.code}.{reason}", exc.code) from None
             except (URLError, OSError, ValueError):
                 raise APIError("DPDash connection or response failed; retry on a later check.") from None
 

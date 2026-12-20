@@ -6,7 +6,7 @@ Grade Delivery is a private, on-demand macOS utility for students who are author
 
 No required cloud account. No scheduled scraper. No subscription. No developer-controlled grade database. DPDash is optional.
 
-> **Early release (v0.3.0):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
+> **Early release (v0.3.1):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
 
 ## What you get
 
@@ -47,6 +47,8 @@ Updates preserve `~/.grade-delivery/settings.json`, the browser profile, databas
 5. Inspect the DPDash results in Grade Delivery and your DPDash gradebook. Open or return to DPDash to refresh. If subjects are unmatched, use **DPDash integration → 2 — Map unmatched subjects**, then check again.
 
 The integration reads your DPDash gradebook to avoid reimporting existing entries, and uses a stable ManageBac assessment ID with every write. Exact manual matches are skipped; conflicting title/subject matches are flagged for review instead of creating a possible duplicate. Assignment due dates (not marking or import dates) are used. Grades missing a verified date, a supported score, or an unambiguous subject mapping are reported and not fabricated. Historical records no longer visible in ManageBac can only be imported if their due date was previously captured. Letter-marked TOK assessment grades are supported; the final TOK core grade is not modified. When the source category matches one of your DPDash categories it is used; otherwise DPDash uses its documented default category, which you can edit in DPDash to correct the weight.
+
+If connecting returns HTTP 403, update to v0.3.1 or later: the client identifies itself as Grade Delivery instead of the default Python client, which Cloudflare may reject. If the error says insufficient scope, enable all three required permissions.
 
 The API is create-only: edited grades, removals, and changes to dates of already imported grades must be handled in DPDash itself. Interrupted imports can safely be retried on the next manual check. API errors do not undo local storage or email delivery. No grade feedback or credentials are sent to DPDash. Disable the integration with option 3; revoke its key in DPDash Settings if you no longer use it. See [API documentation](https://dpdash.andreisisu.com/developers/).
 

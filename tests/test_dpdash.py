@@ -1,10 +1,13 @@
 """Offline DPDash tests; never use a real token or student."""
 import tempfile
+import io
+import json
+from urllib.error import HTTPError
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 from cryptography.fernet import Fernet
-from grade_delivery.dpdash import Client, APIError, sync, make_payload, matching_existing, find_subject
+from grade_delivery.dpdash import USER_AGENT, Client, APIError, sync, make_payload, matching_existing, find_subject
 from grade_delivery.source import parse_due_date, parse_score, tile_due_date
 from grade_delivery.store import Store
 from test_core import row, SCHOOL
@@ -21,6 +24,47 @@ class DPDashTests(unittest.TestCase):
         client.grades.return_value=[]
         client.add.side_effect=lambda payload: {"duplicate":False,"grade":dict(payload,id="api_fake")}
         return client
+
+    def test_identifies_real_app_and_only_sets_content_type_for_post(self):
+        c=Client("dpd_"+"a"*43)
+        c.opener=Mock()
+        c.opener.open.return_value=io.BytesIO(b'{}')
+        with patch("grade_delivery.dpdash.time.sleep"):
+            c.request("/me")
+        req=c.opener.open.call_args.args[0]
+        self.assertEqual(req.get_header("User-agent"), USER_AGENT)
+        self.assertTrue(USER_AGENT.startswith("GradeDelivery/"))
+        self.assertIsNone(req.get_header("Content-type"))
+        c.opener.open.return_value=io.BytesIO(b'{}')
+        with patch("grade_delivery.dpdash.time.sleep"):
+            c.request("/grades", {"title":"Example"})
+        req=c.opener.open.call_args.args[0]
+        self.assertEqual(req.get_header("Content-type"), "application/json")
+        self.assertEqual(req.get_method(),"POST")
+
+    def test_cloudflare_403_diagnostic_is_safe(self):
+        c=Client("dpd_"+"a"*43)
+        c.opener=Mock()
+        c.opener.open.side_effect=HTTPError("https://example.invalid",403,"Forbidden",{},
+            io.BytesIO(json.dumps({"cloudflare_error":True,"error_code":1010,
+                                   "detail":"secret text"}).encode()))
+        with self.assertRaises(APIError) as ctx:
+            c.request("/me")
+        self.assertIn("Error 1010",str(ctx.exception))
+        self.assertIn("/me",str(ctx.exception))
+        self.assertNotIn("secret text",str(ctx.exception))
+        self.assertNotIn(c.token,str(ctx.exception))
+        self.assertEqual(ctx.exception.status,403)
+
+    def test_scope_403_diagnostic(self):
+        c=Client("dpd_"+"a"*43)
+        c.opener=Mock()
+        c.opener.open.side_effect=HTTPError("https://example.invalid",403,"Forbidden",{},
+            io.BytesIO(b'{"error":{"code":"insufficient_scope","message":"secret text"}}'))
+        with self.assertRaises(APIError) as ctx:
+            c.request("/subjects")
+        self.assertIn("Read subjects",str(ctx.exception))
+        self.assertNotIn("secret text",str(ctx.exception))
 
     def test_due_dates(self):
         self.assertEqual(parse_due_date(["Due 19 December 2026"]), "2026-12-19")
