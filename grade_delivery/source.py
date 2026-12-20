@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
@@ -96,6 +96,127 @@ def tile_due_date(tile):
         return out;
     }""")
     return parse_due_date(candidates)
+
+
+# ManageBac's overview and task-detail date badges can omit the year.
+# The student calendar renders the full ISO date on each day cell, with
+# ordinary links to the exact same class/core_task identifiers.
+CALENDAR_DAY = "td.fc-daygrid-day[data-date]"
+CALENDAR_TASK = 'a.fc-event-start.fc-event-end[href*="/core_tasks/"]'
+TASK_PATH = re.compile(r"/student/classes/\d+/core_tasks/\d+")
+
+
+def merge_calendar_dates(entries, wanted, found):
+    """Collect exact assignment IDs and valid full dates, retaining conflicts."""
+    for entry in entries:
+        if not isinstance(entry, (list, tuple)) or len(entry) != 2:
+            continue
+        path, value = entry
+        if path not in wanted or not TASK_PATH.fullmatch(path):
+            continue
+        if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            continue
+        try:
+            parsed = date.fromisoformat(value)
+        except ValueError:
+            continue
+        if 2000 <= parsed.year <= 2100:
+            found.setdefault(path, set()).add(value)
+
+
+def calendar_entries(page):
+    """Read the rendered calendar only, not private calendar feeds or APIs."""
+    entries = page.locator(CALENDAR_DAY).evaluate_all(r"""cells => cells.flatMap(cell =>
+        [...cell.querySelectorAll('a.fc-event-start.fc-event-end[href*="/core_tasks/"]')]
+          .filter(a => a.origin === location.origin)
+          .map(a => [a.pathname, cell.dataset.date]))""")
+    # FullCalendar may collapse busy days into a +N more popover.
+    for day in page.locator(CALENDAR_DAY).all():
+        more = day.locator(".fc-more-link")
+        if not more.count() or not more.first.is_visible():
+            continue
+        value = day.get_attribute("data-date")
+        more.first.click(timeout=5000)
+        popover = page.locator(".fc-more-popover")
+        try:
+            popover.wait_for(state="visible", timeout=5000)
+            links = popover.locator(CALENDAR_TASK).evaluate_all(
+                "els => els.filter(a => a.origin === location.origin).map(a => a.pathname)")
+            entries.extend((path, value) for path in links)
+        finally:
+            close = popover.locator(".fc-popover-close")
+            if close.count() and close.first.is_visible():
+                close.first.click(timeout=5000)
+    return entries
+
+
+def calendar_due_dates(page, settings, wanted, limits):
+    """Resolve missing dates by exact ID across up to two years of calendar months."""
+    if not wanted:
+        return {}
+    found = {}
+
+    def ready():
+        page.locator(CALENDAR_DAY).first.wait_for(timeout=15000)
+        # Wait for asynchronous calendar event loading as well as day cells.
+        try:
+            page.wait_for_load_state("networkidle", timeout=12000)
+        except BrowserTimeout:
+            pass
+        if limits:
+            raise Limited(limits[0])
+        check_page(page, settings)
+
+    def open_calendar():
+        if limits:
+            raise Limited(limits[0])
+        response = page.goto(settings.school + "/student/calendar",
+                             wait_until="domcontentloaded", timeout=30000)
+        check_response(response)
+        check_page(page, settings)
+        month = page.get_by_role("button", name="Month", exact=True)
+        if month.count() and "active" not in (month.get_attribute("class") or "").split():
+            month.click(timeout=5000)
+        ready()
+
+    def scan():
+        if limits:
+            raise Limited(limits[0])
+        merge_calendar_dates(calendar_entries(page), wanted, found)
+
+    def move(direction):
+        if limits:
+            raise Limited(limits[0])
+        first = page.locator(CALENDAR_DAY).first.get_attribute("data-date")
+        page.get_by_role("link", name=direction + " Month", exact=True).click(timeout=8000)
+        page.wait_for_function(
+            """old => {
+                const first = document.querySelector('td.fc-daygrid-day[data-date]');
+                return first && first.dataset.date !== old;
+            }""", arg=first, timeout=15000)
+        ready()
+
+    try:
+        open_calendar()
+        scan()
+        for _ in range(24):
+            if wanted <= found.keys():
+                break
+            move("Previous")
+            scan()
+        # A teacher can assess work before its deadline. Check the next
+        # three months if any IDs remain absent from the historical calendar.
+        if not wanted <= found.keys():
+            open_calendar()
+            for _ in range(3):
+                if wanted <= found.keys():
+                    break
+                move("Next")
+                scan()
+    except (BrowserTimeout, Incomplete, ConnectionError):
+        # A calendar layout failure must not prevent ordinary grade emails.
+        print("Calendar unavailable or incomplete; trying remaining task details.", flush=True)
+    return {path: next(iter(values)) for path, values in found.items() if len(values) == 1}
 
 
 def parse_tile(tile, root):
@@ -200,7 +321,8 @@ def is_login_page(url: str, school: str) -> bool:
         page.path == "/login" or page.path.startswith("/login/"))
 
 
-def fetch(settings: Settings, profile: Path, *, backfill_dates=False, known_dates=None):
+def fetch(settings: Settings, profile: Path, *, backfill_dates=False, known_dates=None,
+          historical_ids=(), recovered_dates=None):
     # Keep one consistent browser mode and profile across checks.
     # Headless session reuse is not reliable on all school deployments.
     profile = private_directory(profile)
@@ -225,14 +347,28 @@ def fetch(settings: Settings, profile: Path, *, backfill_dates=False, known_date
             print("Student session verified. You can minimise the browser while grades are retrieved.", flush=True)
             rows = collect(page, settings, limits)
             if backfill_dates:
-                # Some layouts omit dates from task tiles. Read the same ordinary
-                # student assignment page for an explicitly labelled deadline.
+                for row in rows:
+                    if not row.get("due_date"):
+                        row["due_date"] = (known_dates or {}).get(row["id"])
+                missing = {r["id"] for r in rows if not r.get("due_date")
+                           and any(r.get(k) is not None for k in ("mark", "ib", "criteria"))}
+                unseen = set(historical_ids) - {r["id"] for r in rows}
+                wanted = missing | unseen
+                if wanted:
+                    print(f"Looking up {len(wanted)} missing deadlines in the ManageBac calendar…", flush=True)
+                    dates = calendar_due_dates(page, settings, wanted, limits)
+                    if recovered_dates is not None:
+                        recovered_dates.update({key: value for key, value in dates.items() if key in unseen})
+                    for row in rows:
+                        if row["id"] in dates:
+                            row["due_date"] = dates[row["id"]]
+                    print(f"Calendar verified {len(dates)} of {len(wanted)} missing deadlines.", flush=True)
+                # Fallback for another layout that provides an explicitly
+                # labelled full due date on the assignment detail page.
                 for row in rows:
                     if limits:
                         raise Limited(limits[0])
-                    if not row.get("due_date"):
-                        row["due_date"] = (known_dates or {}).get(row["id"])
-                    if row.get("due_date") or not any(row.get(k) is not None for k in ("mark", "ib", "criteria")):
+                    if row.get("due_date") or row["id"] not in missing:
                         continue
                     try:
                         response = page.goto(row["url"], wait_until="domcontentloaded", timeout=20000)
@@ -240,7 +376,6 @@ def fetch(settings: Settings, profile: Path, *, backfill_dates=False, known_date
                         check_page(page, settings)
                         row["due_date"] = tile_due_date(page.locator("body"))
                     except (BrowserTimeout, Incomplete, ConnectionError):
-                        # Missing due dates never erase marks or imply today's date.
                         continue
             return rows
         finally:

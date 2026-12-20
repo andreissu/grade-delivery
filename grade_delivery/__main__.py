@@ -87,12 +87,15 @@ def main():
             if cooldown > time.time():
                 print("Rate limit cooldown until", datetime.fromtimestamp(cooldown).astimezone())
                 return 1
+            recovered_dates = {}
             try:
                 integration = store.get("dpdash") or {}
                 if integration.get("enabled"):
                     saved = [store.unpack(v) for (v,) in store.db.execute("SELECT v FROM tasks")]
                     known_dates = {r["id"]:r["due_date"] for r in saved if r.get("due_date")}
-                    rows = fetch(settings, home / "browser", backfill_dates=True, known_dates=known_dates)
+                    historical_ids = {r["id"] for r in saved if graded(r) and not r.get("due_date")}
+                    rows = fetch(settings, home / "browser", backfill_dates=True, known_dates=known_dates,
+                                 historical_ids=historical_ids, recovered_dates=recovered_dates)
                 else:
                     rows = fetch(settings, home / "browser")
             except Limited as error:
@@ -100,7 +103,7 @@ def main():
                     store.put("retry_after", int(time.time()) + retry_after(str(error)))
                 print("Server rate limit received; future checks will respect the cooldown.")
                 return 1
-            first, changes = store.apply(rows, settings.recipient)
+            first, changes = store.apply(rows, settings.recipient, recovered_dates=recovered_dates)
             print(f"\nRetrieved {len(rows)} assignments; {sum(graded(r) for r in rows)} graded.")
             if first:
                 print("Baseline established. Historical grades do not trigger email alerts.")

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.2 — ManageBac calendar deadline recovery
+
+- Resolve yearless task card dates using the rendered ManageBac student calendar: match the full class/task URL to a calendar day with an exact ISO date, including previous academic years.
+- Traverse up to 24 previous months and three future months if needed, respect school rate limits, and retain explicit-date task-detail fallback.
+- Backfill saved graded records by ID without generating historical email notifications; leave unknown or conflicting dates unimported.
+- Keep your DPDash key, local history, and existing configuration.
+
 ## 0.3.1 — DPDash connection hotfix
 
 - Identify HTTPS requests using the Grade Delivery product/version User-Agent rather than Python’s default signature, which Cloudflare rejected with HTTP 403 / Error 1010.

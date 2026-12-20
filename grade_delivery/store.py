@@ -8,6 +8,7 @@ import sqlite3
 import time
 import uuid
 from pathlib import Path
+from datetime import date
 from cryptography.fernet import Fernet
 from .source import Incomplete
 
@@ -85,7 +86,7 @@ class Store:
     def put(self, key, value):
         self.db.execute("REPLACE INTO config VALUES (?,?)", (key, self.pack(value)))
 
-    def apply(self, rows, recipient):
+    def apply(self, rows, recipient, *, recovered_dates=None):
         """Store a complete snapshot or roll back; missing tasks never imply removal."""
         if not rows or len({r.get("id") for r in rows}) != len(rows):
             raise Incomplete("Empty or duplicate snapshot")
@@ -123,6 +124,23 @@ class Store:
                     changes.append(event)
                     self.db.execute("INSERT INTO history VALUES (?,?)", (now, self.pack(event)))
                 self.db.execute("REPLACE INTO tasks VALUES (?,?)", (key, self.pack(row)))
+            # Enrich saved historical records by calendar ID without treating
+            # them as a newly observed grade or sending historical emails.
+            for key, value in (recovered_dates or {}).items():
+                if key in visible:
+                    continue
+                try:
+                    parsed = date.fromisoformat(value)
+                    if parsed.isoformat() != value or not 2000 <= parsed.year <= 2100:
+                        continue
+                except (TypeError, ValueError):
+                    continue
+                saved = self.db.execute("SELECT v FROM tasks WHERE id=?", (key,)).fetchone()
+                if saved:
+                    record = self.unpack(saved[0])
+                    if graded(record) and not record.get("due_date"):
+                        self.db.execute("UPDATE tasks SET v=? WHERE id=?",
+                                        (self.pack(dict(record, due_date=value)), key))
             if changes:
                 self.db.execute("INSERT INTO mail VALUES (?,?,?,'pending',0,0)",
                                 (uuid.uuid4().hex, now, self.pack([recipient, changes])))

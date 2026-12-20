@@ -8,7 +8,8 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from cryptography.fernet import Fernet
 from grade_delivery.dpdash import USER_AGENT, Client, APIError, sync, make_payload, matching_existing, find_subject
-from grade_delivery.source import parse_due_date, parse_score, tile_due_date
+from grade_delivery.source import (parse_due_date, parse_score, tile_due_date,
+                                  merge_calendar_dates, calendar_due_dates, Limited)
 from grade_delivery.store import Store
 from test_core import row, SCHOOL
 
@@ -77,6 +78,56 @@ class DPDashTests(unittest.TestCase):
         self.assertEqual(tile_due_date(tile),"2026-12-19")
         self.assertIn(r"\b",tile.evaluate.call_args.args[0])
         self.assertIn(r"\n",tile.evaluate.call_args.args[0])
+
+    def test_calendar_resolves_exact_task_id_with_year(self):
+        a="/student/classes/1/core_tasks/1"
+        b="/student/classes/1/core_tasks/2"
+        found={}
+        merge_calendar_dates([(a,"2026-12-18"), (b,"2027-01-05"),
+                              ("/student/classes/9/core_tasks/1","2025-12-18"),
+                              (a,"2026-02-30"), (a,"Dec 18")], {a,b}, found)
+        self.assertEqual(found,{a:{"2026-12-18"},b:{"2027-01-05"}})
+        merge_calendar_dates([(a,"2025-12-18")], {a,b}, found)
+        self.assertEqual(len(found[a]),2) # ambiguous date must not be sent
+
+    def test_calendar_backtracks_and_stops_when_all_ids_found(self):
+        a="/student/classes/1/core_tasks/1"
+        b="/student/classes/1/core_tasks/2"
+        page=Mock()
+        page.goto.return_value.status=200
+        page.goto.return_value.ok=True
+        page.locator.return_value.first.get_attribute.return_value="2026-11-30"
+        page.get_by_role.return_value.get_attribute.return_value="active"
+        with patch("grade_delivery.source.check_page"), patch(
+            "grade_delivery.source.calendar_entries", side_effect=[[(a,"2026-12-18")],[(b,"2026-11-10")]]
+        ) as entries:
+            from test_core import settings
+            self.assertEqual(calendar_due_dates(page,settings(),{a,b},[]),
+                             {a:"2026-12-18",b:"2026-11-10"})
+        self.assertEqual(entries.call_count,2)
+        page.get_by_role.assert_any_call("link",name="Previous Month",exact=True)
+        page.goto.assert_called_once()
+
+    def test_calendar_rate_limit_stops_navigation(self):
+        from test_core import settings
+        page=Mock()
+        with self.assertRaises(Limited):
+            calendar_due_dates(page,settings(),{"/student/classes/1/core_tasks/1"},["60"])
+        page.goto.assert_not_called()
+
+    def test_historical_deadline_enrichment_no_email(self):
+        with tempfile.TemporaryDirectory() as d, Store(Path(d)/"db",Fernet.generate_key().decode(),SCHOOL,"Fictional") as store:
+            historic=row(15,task=1)
+            current=row(10,task=2)
+            store.apply([historic,current],"student@example.invalid")
+            first, changes=store.apply([current],"student@example.invalid",
+                                    recovered_dates={historic["id"]:"2026-09-13"})
+            self.assertFalse(first)
+            self.assertEqual(changes,[])
+            self.assertEqual(store.mail_status(),{})
+            stored=store.unpack(store.db.execute("SELECT v FROM tasks WHERE id=?",(historic["id"],)).fetchone()[0])
+            self.assertEqual(stored["due_date"],"2026-09-13")
+            self.assertEqual(stored["mark"],15)
 
     def test_payload(self):
         payload=make_payload(row(0,due_date="2026-12-19",ib="1",kind="Test"),SUBJECT)

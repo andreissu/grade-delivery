@@ -40,6 +40,7 @@ jobs:
           printf 'fictional sentinel\n' > "$HOME/.grade-delivery/installation-test"
           bash install.sh --update --no-open
           grep -qx 'fictional sentinel' "$HOME/.grade-delivery/installation-test"
+          GRADE_REQUIRE_BROWSER_TEST=1 python -m unittest discover -s tests -p test_calendar_browser.py -v
       - uses: actions/upload-artifact@v4
         with:
           name: macOS-release
@@ -52,3 +53,4 @@ jobs:
         run: |
           version="$(python -c 'from grade_delivery import __version__; print(__version__)')"
           gh release create "v$version" "dist/Grade-Delivery-v$version-macOS.zip" --target "$GITHUB_SHA" --title "Grade Delivery v$version — macOS" --prerelease --notes "Download the macOS ZIP, extract it, and double-click Install Grade Delivery.app. Includes separate updater, custom app icons and preserved local settings. Python 3.11+ with Tk is required. Unsigned early-access software."
+
