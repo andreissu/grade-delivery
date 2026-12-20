@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3 — Direct Tasks & Deadlines date extraction
+
+- Read the deadline beside the clock icon directly on every task card, across all Show More pages.
+- Resolve omitted years from the chronological past/upcoming/overdue views and local date, including New Year transitions.
+- Retain calendar recovery only for dates not found on the overview; remove individual assignment-page traversal.
+- Retry earlier unsynced graded records without resetting configuration or sending historical emails.
+
 ## 0.3.2 — ManageBac calendar deadline recovery
 
 - Resolve yearless task card dates using the rendered ManageBac student calendar: match the full class/task URL to a calendar day with an exact ISO date, including previous academic years.

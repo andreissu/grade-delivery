@@ -70,7 +70,50 @@ def parse_due_date(candidates):
     return next(iter(dates)) if len(dates) == 1 else None
 
 
-def tile_due_date(tile):
+MONTHS = {name.lower(): index for index, name in enumerate(
+    ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"), 1)}
+MONTHS.update({name.lower(): index for index, name in enumerate(
+    ("January", "February", "March", "April", "May", "June", "July", "August",
+     "September", "October", "November", "December"), 1)})
+MONTHS["sept"] = 9
+
+
+def parse_clock_due_date(raw, view, today, previous=None):
+    """Read the clock badge; infer omitted years from the chronological view.
+
+    Past and overdue are newest-first, upcoming oldest-first. The first
+    yearless date is anchored to the device's local date, then each next
+    calendar date is anchored to the preceding deadline (including New Year).
+    """
+    explicit = parse_due_date([raw])
+    if explicit:
+        return explicit
+    if view not in ("past", "overdue", "upcoming"):
+        return None
+    text = " ".join(raw.split())
+    match = re.fullmatch(
+        r"([A-Za-z]+) (\d{1,2})(?:,? (?:\d{1,2}:\d{2}(?: [AP]M)?))?",
+        text, re.I)
+    if not match:
+        return None
+    month = MONTHS.get(match[1].lower())
+    if not month:
+        return None
+    day = int(match[2])
+    reference = previous or today
+    direction = 1 if view == "upcoming" else -1
+    # At most four years handles Feb 29 without accepting impossible dates.
+    for offset in range(5):
+        try:
+            candidate = date(reference.year + direction * offset, month, day)
+        except ValueError:
+            continue
+        if (candidate - reference).days * direction >= 0:
+            return candidate.isoformat()
+    return None
+
+
+def tile_due_date(tile, view=None, today=None, previous=None):
     # Prefer machine-readable due-date attributes, then explicitly labelled
     # deadline text. Do not use generic timestamps from comments or marks.
     candidates = tile.evaluate(r"""el => {
@@ -95,7 +138,18 @@ def tile_due_date(tile):
         }
         return out;
     }""")
-    return parse_due_date(candidates)
+    explicit = parse_due_date(candidates)
+    if explicit or view is None:
+        return explicit
+    # In the Tasks & Deadlines tile, the deadline is the text alongside the
+    # clock icon, not an explicitly labelled "Due" field. Scope this to the
+    # badge's parent span; never scan task titles, comments or grading dates.
+    clocks = tile.evaluate(r"""el => [...el.querySelectorAll('.fi-clock')]
+        .filter(icon => icon.parentElement && icon.parentElement.closest('.f-task-tile') === el)
+        .map(icon => (icon.parentElement.innerText || icon.parentElement.textContent || '').trim())""")
+    if len(clocks) != 1:
+        return None
+    return parse_clock_due_date(clocks[0], view, today or date.today(), previous)
 
 
 # ManageBac's overview and task-detail date badges can omit the year.
@@ -215,11 +269,11 @@ def calendar_due_dates(page, settings, wanted, limits):
                 scan()
     except (BrowserTimeout, Incomplete, ConnectionError):
         # A calendar layout failure must not prevent ordinary grade emails.
-        print("Calendar unavailable or incomplete; trying remaining task details.", flush=True)
+        print("Calendar unavailable or incomplete; dates not found remain unimported.", flush=True)
     return {path: next(iter(values)) for path, values in found.items() if len(values) == 1}
 
 
-def parse_tile(tile, root):
+def parse_tile(tile, root, view=None, today=None, previous=None):
     link = tile.locator(".f-tile__title-link")
     path = link.evaluate("a=>a.pathname")
     match = re.fullmatch(r"/student/classes/(\d+)/core_tasks/(\d+)", path)
@@ -245,7 +299,7 @@ def parse_tile(tile, root):
                 level=level[1] if level else None,
                 kind=" · ".join(tile.locator(".badge-label").all_inner_texts()), url=root + path,
                 mark=float(pts[1]) if pts else None, maximum=float(pts[2]) if pts else None,
-                ib=ib, feedback=note, criteria=criteria, status=raw, due_date=tile_due_date(tile))
+                ib=ib, feedback=note, criteria=criteria, status=raw, due_date=tile_due_date(tile, view, today, previous))
 
 
 def check_page(page, settings: Settings):
@@ -268,7 +322,8 @@ def check_response(response):
         raise ConnectionError("Task page unavailable")
 
 
-def collect(page, settings: Settings, limits: list[str] | None = None):
+def collect(page, settings: Settings, limits: list[str] | None = None, *, today=None):
+    today = today or date.today()
     found = {}
     for view in ("past", "upcoming", "overdue"):
         if limits:
@@ -294,23 +349,27 @@ def collect(page, settings: Settings, limits: list[str] | None = None):
         if not tiles.count() and (view == "past" or not page.get_by_text(
                 re.compile(r"No (?:upcoming |overdue )?(?:tasks|deadlines)", re.I)).count()):
             raise Incomplete("Missing task tiles")
+        previous = None
         for tile in tiles.all():
             if not tile.locator('.f-tile__title-link[href*="/core_tasks/"]').count():
                 if tile.locator(".f-task-score h4").count():
                     raise Incomplete("Unsupported graded task type")
                 continue
-            row = parse_tile(tile, settings.school)
+            row = parse_tile(tile, settings.school, view, today, previous)
+            if row.get("due_date"):
+                previous = date.fromisoformat(row["due_date"])
             if row["id"] in found:
-                previous = found[row["id"]]
+                existing = found[row["id"]]
                 if not row.get("due_date"):
-                    row["due_date"] = previous.get("due_date")
-                if not previous.get("due_date"):
-                    previous["due_date"] = row.get("due_date")
-                if previous != row:
+                    row["due_date"] = existing.get("due_date")
+                if not existing.get("due_date"):
+                    existing["due_date"] = row.get("due_date")
+                if existing != row:
                     raise Incomplete("Inconsistent task snapshot")
             found[row["id"]] = row
     if not found:
         raise Incomplete("No class tasks found")
+    print(f"Tasks & Deadlines: {sum(bool(r.get('due_date')) for r in found.values())} of {len(found)} task dates read directly.", flush=True)
     return list(found.values())
 
 
@@ -363,20 +422,6 @@ def fetch(settings: Settings, profile: Path, *, backfill_dates=False, known_date
                         if row["id"] in dates:
                             row["due_date"] = dates[row["id"]]
                     print(f"Calendar verified {len(dates)} of {len(wanted)} missing deadlines.", flush=True)
-                # Fallback for another layout that provides an explicitly
-                # labelled full due date on the assignment detail page.
-                for row in rows:
-                    if limits:
-                        raise Limited(limits[0])
-                    if row.get("due_date") or row["id"] not in missing:
-                        continue
-                    try:
-                        response = page.goto(row["url"], wait_until="domcontentloaded", timeout=20000)
-                        check_response(response)
-                        check_page(page, settings)
-                        row["due_date"] = tile_due_date(page.locator("body"))
-                    except (BrowserTimeout, Incomplete, ConnectionError):
-                        continue
             return rows
         finally:
             context.close()

@@ -79,6 +79,27 @@ class DPDashTests(unittest.TestCase):
         self.assertIn(r"\b",tile.evaluate.call_args.args[0])
         self.assertIn(r"\n",tile.evaluate.call_args.args[0])
 
+    def test_clock_badge_dates(self):
+        from datetime import date
+        from grade_delivery.source import parse_clock_due_date
+        today = date(2026, 12, 19)
+        self.assertEqual(parse_clock_due_date("Dec 18, 5:00 PM", "past", today), "2026-12-18")
+        self.assertEqual(parse_clock_due_date("Jan 10, 3:05 PM", "upcoming", today), "2027-01-10")
+        self.assertEqual(parse_clock_due_date("Dec 17, 3:40 PM", "overdue", today), "2026-12-17")
+        self.assertEqual(parse_clock_due_date("Dec 18, 5:00 PM", "past", date(2027, 1, 19),
+                                             date(2027, 1, 12)), "2026-12-18")
+        self.assertEqual(parse_clock_due_date("Jan 5, 10:20 AM", "upcoming", today,
+                                             date(2026, 12, 30)), "2027-01-05")
+        self.assertEqual(parse_clock_due_date("Dec 18, 2025, 5:00 PM", "past", today), "2025-12-18")
+        self.assertIsNone(parse_clock_due_date("Feb 30, 5:00 PM", "past", today))
+        self.assertIsNone(parse_clock_due_date("Graded Dec 18, 5:00 PM", "past", today))
+        tile = Mock()
+        tile.evaluate.side_effect = [[], ["Dec 18, 5:00 PM"]]
+        self.assertEqual(tile_due_date(tile, "past", today), "2026-12-18")
+        tile = Mock()
+        tile.evaluate.side_effect = [[], ["Dec 18, 5:00 PM", "Dec 19, 5:00 PM"]]
+        self.assertIsNone(tile_due_date(tile, "past", today))
+
     def test_calendar_resolves_exact_task_id_with_year(self):
         a="/student/classes/1/core_tasks/1"
         b="/student/classes/1/core_tasks/2"
