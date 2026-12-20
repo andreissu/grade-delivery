@@ -130,5 +130,19 @@ class SettingsScreenTests(unittest.TestCase):
                         self.assertIn("Astronomy", page.mapping_controls["Astronomy HL"].get())
                     app.overview()
                     self.assertIsNone(app.form_page)
+                    app.schedule_settings()
+                    schedule = app.form_page
+                    root.update()
+                    self.assertFalse(schedule.enabled.get())
+                    schedule.enabled.set(True)
+                    schedule.minutes.set("30")
+                    with patch("grade_delivery.settings_ui.messagebox.askyesno", return_value=True):
+                        schedule.save()
+                    self.assertTrue(app.schedule.preferences.enabled)
+                    self.assertEqual(app.schedule.preferences.minutes, 30)
+                    self.assertFalse(app.schedule.due())
+                    schedule.enabled.set(False)
+                    schedule.save()
+                    self.assertFalse(app.schedule.preferences.enabled)
             finally:
                 root.destroy()

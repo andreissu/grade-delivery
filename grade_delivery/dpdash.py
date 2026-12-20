@@ -1,4 +1,4 @@
-"""Opt-in DPDash gradebook integration. No background jobs or shared keys."""
+"""Opt-in DPDash gradebook integration. No separate background service or shared keys."""
 from __future__ import annotations
 
 import json

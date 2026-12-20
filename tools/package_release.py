@@ -8,7 +8,7 @@ def main():
     out=ROOT/"dist";out.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         base=Path(tmp)/"grade-delivery";base.mkdir()
-        for filename in ("install.sh","requirements.txt","README.md","LICENSE"):
+        for filename in ("install.sh","requirements.txt","README.md","ROADMAP.md","LICENSE"):
             shutil.copy2(ROOT/filename,base/filename)
         shutil.copytree(ROOT/"grade_delivery",base/"grade_delivery",ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
         shutil.copytree(ROOT/"tools",base/"tools",ignore=shutil.ignore_patterns("__pycache__","*.pyc"))

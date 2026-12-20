@@ -2,9 +2,9 @@
 
 **Your grades. Your device. Your inbox.**
 
-Grade Delivery is a private, on-demand macOS utility for students who are authorised to access their own ManageBac assessments. It reads visible assessment results in a dedicated local browser, compares them with the last successful check, and sends a clean email digest when a grade or teacher comment changes.
+Grade Delivery is a private, local-first macOS utility for students who are authorised to access their own ManageBac assessments. It reads visible assessment results in a dedicated local browser, compares them with the last successful check, and sends a clean email digest when a grade or teacher comment changes.
 
-No required cloud account. No scheduled scraper. No subscription. No developer-controlled grade database. DPDash is optional.
+No required cloud account. No subscription. No developer-controlled grade database. Manual checks are the default; optional local scheduling runs only while the desktop app is open. DPDash is optional and remains the separate academic dashboard. See the [product roadmap](ROADMAP.md).
 
 > **Early release (v0.4.0):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
 
@@ -12,15 +12,16 @@ No required cloud account. No scheduled scraper. No subscription. No developer-c
 
 Open **Configuration** for the student account and email form. Choose Gmail (Google App Password) or Custom SMTP, enter the delivery details, then select **Save changes**. Blank passwords retain existing credentials when the mailbox login is unchanged. **Send test email** sends one fictional message to your saved recipient after changes are saved. Existing school/account identity remains locked to protect local history.
 
-The **DPDash integration** page separates API-key verification from enabling grade sync. It also includes a saved connection status, refreshable subject dropdowns, and a disconnect control. Verification and mapping do not upload grades; the next manual check performs sync.
+The **DPDash integration** page separates API-key verification from enabling grade sync. It also includes a saved connection status, refreshable subject dropdowns, and a disconnect control. Verification and mapping do not upload grades; the next successful check performs sync.
 
 ## What you get
 
 | Feature | Behaviour |
 | --- | --- |
-| Manual grade checks | Open a Finder launcher whenever you want to check. |
+| Manual grade checks | Check from the desktop, the MB menu bar item, or a Finder launcher. |
+| Optional scheduled checks | Choose an interval; run on your Mac only while the desktop app is open. Off by default. |
 | Change detection | New grades, revised marks, visible comments and confirmed removals. |
-| DPDash integration | Optional, personal API key; backfills missing grades and sends new grades during manual checks. |
+| DPDash integration | Optional, personal API key; backfills missing grades and sends new grades during checks. |
 | Personal email delivery | Use your own authorised SMTP mailbox and recipient. |
 | Private records | Encrypted grade and notification payloads in local SQLite; metadata remains visible. |
 | Dedicated browser | Sign in normally; session data stays on your Mac. |
@@ -40,23 +41,38 @@ Windows and Linux are **not currently supported** by the interactive app; the of
 
 ## Desktop app (recommended)
 
-Download the **Grade-Delivery-vX.Y.Z-macOS.zip** asset from the Releases page (not GitHub's automatic Source code ZIP). Extract it and double-click **Install Grade Delivery.app**. Click Install, or Update if an existing installation is detected. Both Grade Delivery and Update Grade Delivery will be installed in your **home** Applications folder (`~/Applications`), not the system `/Applications` folder. If Python 3.11+ with Tk is missing, the installer offers to open the official Python download page; install Python using its graphical macOS installer, then reopen Grade Delivery's installer. No Terminal, Git or administrator access is required for Grade Delivery itself. The app is unsigned, and Gatekeeper may request approval; inspect the source and follow Apple's documented procedure only if you trust the release. Close Grade Delivery before updating.
+Download the **Grade-Delivery-vX.Y.Z-macOS.zip** asset from the Releases page (not GitHub's automatic Source code ZIP). Extract it and double-click **Install Grade Delivery.app**. Click Install, or Update if an existing installation is detected. Both Grade Delivery and Update Grade Delivery will be installed in your **home** Applications folder (`~/Applications`), not the system `/Applications` folder. If Python 3.11+ with Tk is missing, the installer offers to open the official Python download page; install Python using its graphical macOS installer, then reopen Grade Delivery's installer. No Terminal, Git or administrator access is required for Grade Delivery itself. The app is unsigned, and Gatekeeper may request approval; inspect the source and follow Apple's documented procedure only if you trust the release. Quit Grade Delivery (including any hidden window) before updating.
 
 Updates preserve `~/.grade-delivery/settings.json`, the browser profile, database and the existing Keychain service and installation ID. macOS may ask you to approve Keychain access again. The browser uses one consistent visible Chromium mode and the existing profile, because switching to headless mode caused repeated sign-in on a tested installation. If already signed in, you may minimise the window while the check finishes. Access denials, identity mismatches and rate limits stop the check. Other SSO redirect layouts may need separate support.
+
+## Menu bar and optional scheduled checks
+
+Open Grade Delivery normally. The **MB** item in the macOS menu bar offers **Check grades now**, **Open Grade Delivery**, **Hide window**, and **Quit Grade Delivery**. A manual check opens the desktop results and uses the existing login flow. The menu shows only generic activity status, not marks, feedback or account details. Hide the window using the menu item to keep the app running; the ordinary Close button or Quit exits the app and stops all scheduled checks. If the menu is unavailable, the desktop Check grades button still works.
+
+To opt in to scheduling:
+
+1. Save your normal account and email configuration; perform a manual check to establish your session if you have not already.
+2. Open **Scheduled checks** in the sidebar, enable scheduled grade checks, and choose 15, 30, 60, 120 or 240 minutes (60 is the initial selection). Only enable an interval your school and ManageBac permit.
+3. Confirm and **Save schedule**, then return to Overview. The first scheduled check waits the full interval. You can use the menu's **Hide window** to leave the app running.
+4. To stop, disable and save the schedule, or quit Grade Delivery. Preferences persist on your Mac; reopening starts a new full interval. The schedule is disabled for existing and fresh installations unless opted in.
+
+Scheduled checks use the same visible Chromium browser, same profile, collection, email queue and optional DPDash reconciliation as manual checks. The browser may appear; an expired session stops a scheduled check instead of waiting for interactive sign-in. Checks defer while an operation or settings form is active. An unsuccessful check (including a rate limit or sync failure) pauses scheduling for the current app session. Review the activity, respect any cooldown and complete a successful manual check or explicitly save the schedule again to resume. A successful manual check resets the interval. Definite email failures remain in the durable queue under the existing retry rules; ambiguous deliveries still require review. Missed intervals are not replayed.
+
+There is no cloud monitoring, launch-at-login job, or background daemon. The Mac must be awake, connected, and running the desktop app (the window can be hidden). No checks run while it is quit or powered off. The menu bar is a manual shortcut and does not automatically enable scheduling.
 
 ## Connect Sisu's DPDash (optional)
 
 1. In [DPDash](https://dpdash.andreisisu.com/), open **Settings → API & Integrations** and confirm your PIN there.
 2. Create a separate key named **Grade Delivery** with **Add grades**, **Read subjects**, and **Read grades** enabled. Copy the key when shown. Do not share it or paste your PIN into Grade Delivery.
 3. In Grade Delivery, select **DPDash integration** in the sidebar, paste the key, click **Verify key**, then **Connect & enable sync** after confirming the displayed account is yours. The key is stored in macOS Keychain, not in settings.json or the repo.
-4. Select **Check grades**. Existing local assessments and all currently visible graded assignments are considered on the first successful check, even if email has already established a baseline. Every later manual check also reconciles the local grade history. Email delivery continues separately.
+4. Select **Check grades**. Existing local assessments and all currently visible graded assignments are considered on the first successful check, even if email has already established a baseline. Every later check also reconciles the local grade history. Email delivery continues separately.
 5. Inspect the DPDash results in Grade Delivery and your DPDash gradebook. Open or return to DPDash to refresh. If subjects are unmatched, use **DPDash integration → Refresh subjects**, choose matches from the dropdowns, and **Save subject mappings**, then check again.
 
 The integration reads your DPDash gradebook to avoid reimporting existing entries, and uses a stable ManageBac assessment ID with every write. Exact manual matches are skipped; conflicting title/subject matches are flagged for review instead of creating a possible duplicate. Assignment due dates (not marking or import dates) are used. Grades missing a verified date, a supported score, or an unambiguous subject mapping are reported and not fabricated. Grade Delivery reads the due date beside the clock icon on the Tasks & Deadlines list, including all Show More pages. If the year is hidden, it uses the local date and the chronological order of the Past, Upcoming and Overdue views to resolve the year. Only missing dates or historical tasks no longer listed use exact-ID calendar recovery (up to 24 previous months and three future months); individual assignment pages are not opened. Historical records are enriched when their exact calendar entry is still visible; otherwise they require a previously captured due date. Letter-marked TOK assessment grades are supported; the final TOK core grade is not modified. When the source category matches one of your DPDash categories it is used; otherwise DPDash uses its documented default category, which you can edit in DPDash to correct the weight.
 
 If connecting returns HTTP 403, update to v0.3.1 or later: the client identifies itself as Grade Delivery instead of the default Python client, which Cloudflare may reject. If the error says insufficient scope, enable all three required permissions.
 
-The API is create-only: edited grades, removals, and changes to dates of already imported grades must be handled in DPDash itself. Interrupted imports can safely be retried on the next manual check. API errors do not undo local storage or email delivery. No grade feedback or credentials are sent to DPDash. Disable the integration with option 3; revoke its key in DPDash Settings if you no longer use it. See [API documentation](https://dpdash.andreisisu.com/developers/).
+The API is create-only: edited grades, removals, and changes to dates of already imported grades must be handled in DPDash itself. Interrupted imports can safely be retried on the next check. API errors do not undo local storage or email delivery. No grade feedback or credentials are sent to DPDash. Disable the integration from the DPDash integration page; revoke its key in DPDash Settings if you no longer use it. See [API documentation](https://dpdash.andreisisu.com/developers/).
 
 ## Updating without Git or a GitHub account
 
@@ -115,7 +131,7 @@ The example addresses above are intentionally non-deliverable. Use your actual a
 
 ```mermaid
 flowchart LR
-    A[Manual launcher] --> B[Dedicated local browser]
+    A[Manual or opt-in desktop check] --> B[Dedicated local browser]
     B --> C[Validate assessment snapshot]
     C --> D[(Encrypted local records)]
     D --> E{Changes?}
@@ -125,7 +141,7 @@ flowchart LR
     E -->|No| I[Show current grades]
 ```
 
-The collector uses ordinary browser navigation, not a school-wide API key, credential interception or an authentication bypass. Only class task tiles in the student view are read. It checks the school origin and the displayed profile name before processing. A missing row is not considered a grade removal; an explicit unassessed status must be observed twice before removal is reported. Unsupported formats cause the check to fail closed. No polling occurs after the launcher exits.
+The collector uses ordinary browser navigation, not a school-wide API key, credential interception or an authentication bypass. Only class task tiles in the student view are read. It checks the school origin and the displayed profile name before processing. A missing row is not considered a grade removal; an explicit unassessed status must be observed twice before removal is reported. Unsupported formats cause the check to fail closed. No collection occurs after a single-check launcher exits, or after the desktop app quits.
 
 ## Privacy and account boundaries
 
@@ -134,6 +150,7 @@ The default local data directory is `~/.grade-delivery/`:
 - `settings.json`: school, display name, SMTP host, username, sender and recipient; private file permissions, but not encrypted.
 - `browser/`: sensitive dedicated Chromium profile and session data.
 - `state.sqlite`: encrypted assessment/feedback payloads, private change history and encrypted mail queue. Task identifiers, timestamps and delivery metadata are not encrypted.
+- `schedule.json`: optional scheduling preference and interval, with private file permissions, no grade data.
 - `run.lock`: prevents overlapping operations on the same data directory.
 
 The Fernet encryption key and SMTP password are stored in macOS Keychain under the service **Grade Delivery**. Keep the computer, profile and account private, enable FileVault, and store any backups securely. Email providers and recipients can read the email contents. Grade Delivery does not implement end-to-end email encryption. It has no telemetry, public dashboard or developer-controlled server. With DPDash enabled, assessment title, marks, due date, subject/category, source and stable assignment ID are also sent to the DPDash API, and the app reads the connected gradebook and subject list. Without the integration, the only live service connections are the browser's normal login/student-page traffic, your configured SMTP server, and public GitHub release metadata/assets when you explicitly use the separate updater. Installation or dependency repair may also fetch Python packages and Chromium. The updater does not transmit grades, email settings or Keychain values. The DPDash API key is an additional Keychain entry; its account mapping is encrypted in local SQLite.
@@ -154,7 +171,7 @@ Use a dedicated student account. Display-name verification is not a globally uni
 | Keychain unavailable | Unlock or restore the original Keychain item. Do not delete the database to fix a missing key. |
 | Missing browser | Rerun Setup to install the supported Chromium build. |
 
-A successful SMTP handoff is not a guarantee of inbox delivery. Failed definite deliveries remain in the local queue with a retry cooldown and are attempted on a future manual check. After repeated failures, an email requires review. If the collection itself fails, no new snapshot is committed.
+A successful SMTP handoff is not a guarantee of inbox delivery. Failed definite deliveries remain in the local queue with a retry cooldown and are attempted on a future check. After repeated failures, an email requires review. If the collection itself fails, no new snapshot is committed.
 
 ## Command-line interface
 
@@ -178,7 +195,7 @@ python3 -m venv .venv
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Offline tests use fictional records and mock SMTP transport. They do not contact ManageBac, Keychain or any real mail server. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). The optional GitHub CI workflow runs these offline tests only; it does not collect grades, run scheduled checks, read secrets or send email.
+Offline tests use fictional records and mock SMTP transport. They do not contact ManageBac, Keychain or any real mail server. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). The optional GitHub CI workflow runs these offline tests only; it does not collect grades, run live scheduled checks, read secrets or send email.
 
 Licensed under the [MIT License](LICENSE). ManageBac and related marks belong to their respective owners. Use is subject to school and platform rules; the software licence does not grant permission to access third-party services.
 

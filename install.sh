@@ -47,7 +47,9 @@ try:
     for line in Path(sys.argv[1]).read_text().splitlines():
         if line.strip() and not line.startswith("#"):
             r=Requirement(line)
-            assert r.specifier.contains(md.version(r.name))
+            if r.marker is None or r.marker.evaluate():
+                assert r.specifier.contains(md.version(r.name))
+    import AppKit
     with sync_playwright() as p:
         assert Path(p.chromium.executable_path).is_file()
 except Exception:

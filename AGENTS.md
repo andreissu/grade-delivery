@@ -2,10 +2,10 @@
 
 ## Mission and scope
 
-Grade Delivery is a privacy-first, on-demand macOS utility for students authorised to access their own ManageBac assessment records. It collects visible grades and feedback from a dedicated local browser, detects changes, and delivers a personal email digest. Optional DPDash integration reconciles supported grades with the student's own gradebook.
+Grade Delivery is a privacy-first, local-first macOS utility for students authorised to access their own ManageBac assessment records. It collects visible grades and feedback from a dedicated local browser, detects changes, and delivers a personal email digest. Optional DPDash integration reconciles supported grades with the student's own gradebook.
 
 - Treat the current repository, `README.md`, `SECURITY.md`, and `CONTRIBUTING.md` as the source of truth. Inspect the relevant implementation and tests before proposing changes; distinguish observed behaviour from assumptions.
-- Preserve the public edition's local-first design: no required cloud account, developer-controlled student database, telemetry, shared credentials, scheduled scraper, or background collection.
+- Preserve the public edition's local-first design: no required cloud account, developer-controlled student database, telemetry, shared credentials, hosted scraper, or persistent background daemon. Manual checks are the default; explicitly opted-in scheduling is local and limited to the running desktop app.
 - Do not assume permission granted to one student, school, or earlier private prototype applies to anyone else. Do not copy private deployment settings or records into this public repository.
 - Prioritise correctness, privacy, reliability, maintainability, and a straightforward macOS experience over new features or unnecessary complexity.
 
@@ -30,7 +30,8 @@ Grade Delivery is a privacy-first, on-demand macOS utility for students authoris
 
 ### Collection and change detection
 
-- Collection is foreground, manual and user-initiated. Preserve the dedicated visible Chromium profile and normal sign-in flow.
+- Collection is manual by default. Optional scheduled checks require explicit user opt-in and school/platform permission, only run while the desktop app is open, defer during other operations, use the same single-run lock and visible Chromium profile, and stop on interactive login or other failed checks. Never replay missed intervals, wake the device, install a daemon, or add cloud scheduling. Preserve the manual normal sign-in flow.
+- Keep the macOS menu bar a simple manual check shortcut with generic status, not a grade dashboard. DPDash owns analytics, planning and academic dashboards; do not duplicate these or add integrations without explicit direction. See ROADMAP.md.
 - Keep snapshots atomic and stable assessment identifiers intact. Do not treat a missing row as a removed grade; preserve the confirmed-removal safeguards. A failed collection must not commit a misleading snapshot.
 - Parse only supported marks, statuses, visible feedback and due dates. Never fabricate missing assessments, grades, dates or subject matches.
 

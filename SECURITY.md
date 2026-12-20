@@ -17,6 +17,7 @@ Use GitHub's private vulnerability reporting feature if enabled. If it is unavai
 - The encryption key and mailbox password remain in the local Keychain. Local configuration and SQLite metadata are not encrypted. Anyone with access to the unlocked account or browser profile may be able to access sensitive information.
 - Optional DPDash sync stores its personal API key in Keychain, validates the intended account, sends only assessment fields over verified HTTPS to the fixed API origin and rejects redirects. The key requires read subjects, read grades and add grades scopes. Revoke it in DPDash when no longer needed. No feedback or ManageBac credentials are sent.
 - The app does not guarantee confidentiality once an email reaches a mail provider or recipient.
+- Scheduled checks are off by default. Enable only with authorisation for the selected interval. They use the same visible browser, account validation, single-run lock, rate-limit cooldown and existing delivery settings as manual checks; a login prompt or failed check pauses scheduling for the running app session. No grades appear in the menu bar, no cloud scheduler or persistent daemon is installed, and quitting stops local scheduling.
 - A detected layout or identity mismatch must stop grade collection. Review uncertain delivery before approving any retry.
 
 Never attach real records to support requests. If credentials are exposed, revoke them with the provider and follow the school's incident procedure.

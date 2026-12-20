@@ -157,6 +157,55 @@ class FormPage(tk.Frame):
         self.after(100, poll)
 
 
+
+class SchedulePage(FormPage):
+    def __init__(self, parent, app, home):
+        from .scheduling import INTERVALS
+        super().__init__(parent, app, home, "Scheduled checks",
+                         "Choose whether Grade Delivery should check automatically on this Mac.")
+        preferences = app.schedule.preferences
+        self.enabled = tk.BooleanVar(value=preferences.enabled)
+        self.minutes = tk.StringVar(value=str(preferences.minutes))
+        card = self.card("Local schedule", "Off by default. Checks use the same visible browser and existing email and DPDash settings.")
+        toggle = ttk.Checkbutton(card, text="Enable scheduled grade checks", variable=self.enabled)
+        toggle.pack(anchor="w", pady=(0, 10))
+        self.controls.append(toggle)
+        field, _ = self.field(card, "Interval (minutes)", self.minutes, choices=tuple(map(str, INTERVALS)))
+        field.pack(fill="x", pady=(0, 8))
+        limits = self.card("When checks run")
+        for detail in (
+            "Grade Delivery must remain open on an awake Mac. Use the MB menu bar item to hide the window, check manually or quit.",
+            "There is no cloud service, login agent or wake-up task. Missed intervals are not replayed.",
+            "If a check fails or sign-in is required, automatic checks pause for this session. Run a successful manual check or save the schedule again to resume.",
+            "Only enable this if your school and ManageBac permit automated checks at the selected interval. The existing rate-limit cooldown still applies."
+        ):
+            self.label(limits, detail, muted=True, wrap=460).pack(anchor="w", pady=(0, 9))
+        self.button(self.actions, "Save schedule", self.save, primary=True)
+        self.button(self.actions, "Back to overview", app.overview, side="right")
+        self.wire_scroll()
+        self.feedback(app.schedule.summary() if not app.schedule_error else
+                      "Saved schedule is invalid. Checks are off until you save valid preferences.", app.schedule_error)
+
+    def save(self):
+        from .scheduling import SchedulePreferences
+        try:
+            candidate = SchedulePreferences(self.enabled.get(), int(self.minutes.get()))
+            if candidate.enabled:
+                load_settings(self.home)
+                if candidate != self.app.schedule.preferences and not messagebox.askyesno(
+                    "Enable automatic checks?",
+                    "Confirm that your school and ManageBac permit scheduled checks at this interval. "
+                    "The existing configured email and optional DPDash delivery will run automatically.",
+                    parent=self):
+                    return
+            self.app.save_schedule(candidate)
+        except (ValueError, TypeError, OSError):
+            self.feedback("Save a valid account configuration first, then select a supported interval.", True)
+            return
+        self.feedback("Schedule saved. Return to Overview to allow checks to run." if candidate.enabled
+                      else "Scheduled checks disabled.")
+
+
 class EmailPage(FormPage):
     def __init__(self, parent, app, home):
         super().__init__(parent, app, home, "Configuration", "Manage your school account and email delivery.")

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Local scheduling and menu bar
+
+- Add an opt-in desktop schedule (15–240 minutes), off by default, with private preferences and no persistent background service.
+- Add a native MB menu bar item for manual checks, showing or hiding the desktop window, and quitting.
+- Preserve visible browser sessions, normal manual sign-in, the single-run lock and rate-limit cooldown; scheduled checks stop on sign-in or other failures.
+- Document the focused product scope alongside DPDash; no new integrations or cloud monitoring.
+
 ## 0.4.0 — Desktop configuration redesign
 
 - Replace sequential configuration prompts with dedicated, scrollable native settings pages, Gmail or Custom SMTP provider selection, masked passwords, and inline save/test feedback.

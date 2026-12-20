@@ -233,9 +233,10 @@ class BrowserModeTests(unittest.TestCase):
             page=ctx.pages.__getitem__.return_value
             page.url=SCHOOL+"/student/tasks"
             page.goto.return_value.status=200
-            self.assertEqual(fetch(settings(),Path(d)),["fictional"])
+            self.assertEqual(fetch(settings(),Path(d),interactive=False),["fictional"])
             self.assertFalse(launch.call_args.kwargs["headless"])
             launch.assert_called_once()
+            page.wait_for_url.assert_not_called()
             ctx.close.assert_called_once()
 
     def test_login_waits_in_same_context(self):
@@ -250,6 +251,20 @@ class BrowserModeTests(unittest.TestCase):
             launch.assert_called_once()
             page.wait_for_url.assert_called_once()
             ctx.close.assert_called_once()
+
+    def test_scheduled_login_stops_without_waiting_or_collecting(self):
+        with tempfile.TemporaryDirectory() as d, patch("grade_delivery.source.sync_playwright") as pw, patch("grade_delivery.source.collect") as collect:
+            launch = pw.return_value.__enter__.return_value.chromium.launch_persistent_context
+            ctx = launch.return_value
+            page = ctx.pages.__getitem__.return_value
+            page.url = SCHOOL + "/login"
+            page.goto.return_value.status = 200
+            with self.assertRaisesRegex(Expired, "Sign-in required"):
+                fetch(settings(), Path(d), interactive=False)
+            page.wait_for_url.assert_not_called()
+            collect.assert_not_called()
+            ctx.close.assert_called_once()
+            self.assertFalse(launch.call_args.kwargs["headless"])
 
     def test_access_denial_does_not_retry(self):
         with tempfile.TemporaryDirectory() as d, patch("grade_delivery.source.sync_playwright") as pw:
