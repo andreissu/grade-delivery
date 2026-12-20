@@ -88,7 +88,13 @@ def main():
                 print("Rate limit cooldown until", datetime.fromtimestamp(cooldown).astimezone())
                 return 1
             try:
-                rows = fetch(settings, home / "browser")
+                integration = store.get("dpdash") or {}
+                if integration.get("enabled"):
+                    saved = [store.unpack(v) for (v,) in store.db.execute("SELECT v FROM tasks")]
+                    known_dates = {r["id"]:r["due_date"] for r in saved if r.get("due_date")}
+                    rows = fetch(settings, home / "browser", backfill_dates=True, known_dates=known_dates)
+                else:
+                    rows = fetch(settings, home / "browser")
             except Limited as error:
                 with store.db:
                     store.put("retry_after", int(time.time()) + retry_after(str(error)))
@@ -114,11 +120,13 @@ def main():
                 print("Use Review Email.command to review uncertain deliveries.")
             if status.get("pending"):
                 print("Definite failures remain queued for later manual checks, after retry cooldown.")
+            from .dpdash import configured_sync
+            sync_ok = configured_sync(store, settings)
             print("\nCurrent visible grades:")
             for row in sorted((r for r in rows if graded(r)), key=lambda r:(r["subject"],r["title"])):
                 print(f"  {row['subject']} | {row['title']} | {result(row)}")
             print("\nPrivate history saved locally. No background jobs installed.")
-            return 0
+            return 0 if sync_ok else 1
 
 
 if __name__ == "__main__":
@@ -138,3 +146,4 @@ if __name__ == "__main__":
         elif isinstance(error, (ValueError, RuntimeError, PermissionError)):
             print("Check configuration, directory permissions and Keychain availability.", file=sys.stderr)
         sys.exit(1)
+

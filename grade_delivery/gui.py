@@ -47,7 +47,7 @@ class App:
         tk.Label(nav,text="Your private grade inbox.",font=("Helvetica Neue",11),bg=p["sidebar"],fg="#B6CDC0").pack(anchor="w",padx=23,pady=(5,30))
         tk.Label(nav,text="WORKSPACE",font=("Helvetica Neue",10,"bold"),bg=p["sidebar"],fg="#A4BFAF").pack(anchor="w",padx=23,pady=(0,6))
         self.buttons=[]
-        for title,callback in [("Overview",self.overview),("Grade history",self.history),("Email review",self.review),("Configuration",self.settings),("Software updates",self.open_updater)]:
+        for title,callback in [("Overview",self.overview),("Grade history",self.history),("Email review",self.review),("Configuration",self.settings),("DPDash integration",self.dpdash),("Software updates",self.open_updater)]:
             b=ttk.Button(nav,text=title,command=callback,style="Nav.GD.TButton")
             b.pack(fill="x",padx=10,pady=2);self.buttons.append(b)
         tk.Label(nav,text="PRIVATE BY DESIGN",font=("Helvetica Neue",10,"bold"),bg=p["sidebar"],fg="#B6CDC0").pack(side="bottom",anchor="w",padx=23,pady=(0,23))
@@ -60,7 +60,7 @@ class App:
         tk.Label(body,textvariable=self.state,font=("Helvetica Neue",12),bg=p["bg"],fg=p["muted"],anchor="w",wraplength=550,justify="left").pack(fill="x",pady=(0,20))
         hero=tk.Frame(body,bg=p["paper"],highlightbackground=p["line"],highlightthickness=1,padx=19,pady=17);hero.pack(fill="x",pady=(0,15))
         tk.Label(hero,text="Check for new grades",font=("Helvetica Neue",17,"bold"),bg=p["paper"],fg=p["ink"]).pack(anchor="w")
-        tk.Label(hero,text="One check, only when you choose. Updates go to your inbox.",font=("Helvetica Neue",11),bg=p["paper"],fg=p["muted"],wraplength=520,justify="left").pack(anchor="w",pady=(5,13))
+        tk.Label(hero,text="One check, only when you choose. Updates go to your inbox and DPDash if connected.",font=("Helvetica Neue",11),bg=p["paper"],fg=p["muted"],wraplength=520,justify="left").pack(anchor="w",pady=(5,13))
         bar=tk.Frame(hero,bg=p["paper"]);bar.pack(fill="x")
         for title,command,sty in [("Check grades","check","Primary.GD.TButton"),("Send test email","test-email","GD.TButton")]:
             b=ttk.Button(bar,text=title,command=lambda cmd=command:self.run(cmd),style=sty)
@@ -98,7 +98,7 @@ class App:
         self.clear()
         self.append("Welcome to Grade Delivery.\n")
         self.append("Check grades to retrieve your latest assessments, or send a fictional test email to verify delivery.\n")
-        self.append("Your credentials and records stay on this Mac.\n")
+        self.append("Your credentials stay on this Mac. Optional DPDash sync sends grades only when you connect it.\n")
     def clear(self):
         self.output.configure(state="normal");self.output.delete("1.0","end");self.output.configure(state="disabled")
     def refresh(self):
@@ -175,6 +175,68 @@ class App:
             configure(home,prompt=prompt,secret=secret,notify=lambda s:self.append(s+"\n"))
             self.refresh()
         self.locked(action)
+    def dpdash(self):
+        self.heading.set("DPDash integration");self.section.set("Connection settings");self.clear()
+        if not (DEFAULT_HOME/"settings.json").exists():
+            self.append("Configure Grade Delivery first.\n");return
+        def action(home):
+            from .store import Store, graded
+            from .config import keychain_save
+            from .dpdash import Client, APIError, DOCS, find_subject
+            s=load_settings(home);key=keychain_get(s.installation_id,"data-key")
+            with Store(home/"state.sqlite",key,s.school,s.student_name) as store:
+                config=store.get("dpdash",{}) or {}
+                enabled=config.get("enabled",False)
+                self.append("Connected to "+config["account"]+"\n" if enabled else "Not connected. Email checks still work.\n")
+                self.append("Create your own key in DPDash → Settings → API & Integrations. Enable Add grades, Read subjects and Read grades.\n"+DOCS+"\n")
+                choice=simpledialog.askstring("DPDash integration",
+                    "1 — Connect / replace API key\n2 — Map unmatched subjects\n3 — Disable integration\n\nEnter a number (Cancel to leave unchanged).",
+                    initialvalue="2" if enabled else "1",parent=self.root)
+                if choice=="3":
+                    with store.db: store.put("dpdash",dict(config,enabled=False))
+                    self.append("DPDash disabled. Revoke the key in DPDash Settings if no longer needed.\n")
+                    return
+                try:
+                    if choice=="1":
+                        import webbrowser
+                        if messagebox.askyesno("Create API key","Open the DPDash developer instructions?",parent=self.root):
+                            webbrowser.open(DOCS)
+                        token=simpledialog.askstring("DPDash API key","Paste your personal dpd_ key (not your PIN).",show="•",parent=self.root)
+                        if not token:return
+                        token=token.strip()
+                        client=Client(token);account=client.account()
+                        subjects=client.subjects()
+                        if not messagebox.askyesno("Connect DPDash",
+                            f"Send your ManageBac assessment titles, marks and due dates to DPDash account {account}? The first check also imports historical grades. Existing emails are unchanged.",
+                            parent=self.root):return
+                        keychain_save(s.installation_id,"dpdash-api-key",token)
+                        config=dict(enabled=True,account=account,mapping=config.get("mapping",{}) if config.get("account")==account else {})
+                        with store.db:store.put("dpdash",config)
+                        self.append("Connected. Run Check grades for the first import.\n")
+                    elif choice=="2" and enabled:
+                        client=Client(keychain_get(s.installation_id,"dpdash-api-key"))
+                        if client.account()!=config["account"]:raise APIError("Account mismatch; reconnect.")
+                        subjects=client.subjects()
+                    else:return
+                    mapping=dict(config.get("mapping",{}))
+                    rows=[store.unpack(v) for (v,) in store.db.execute("SELECT v FROM tasks")]
+                    unique={r["subject"]:r for r in rows if graded(r)}
+                    offered="\n".join(f"{x['id']} — {x['name']} {x.get('level','')}" for x in subjects)
+                    for name,row in sorted(unique.items()):
+                        match=find_subject(row,subjects,mapping)
+                        if match and choice=="1":continue
+                        value=simpledialog.askstring("Match DPDash subject",
+                            f"ManageBac: {name}\nEnter the matching DPDash subject ID, or leave blank to skip.\n\n{offered}",
+                            initialvalue=match["id"] if match else "",parent=self.root)
+                        if value is None:break
+                        value=value.strip()
+                        if value in {x["id"] for x in subjects}:mapping[name]=value
+                        elif value:self.append("Invalid subject ID; mapping unchanged.\n")
+                    with store.db:store.put("dpdash",dict(config,mapping=mapping))
+                    self.append("Subject mapping saved. Unmatched subjects will be reported during checks.\n")
+                except APIError as exc:
+                    messagebox.showerror("DPDash connection",str(exc),parent=self.root)
+        self.locked(action)
     def review(self):
         self.heading.set("Email review");self.section.set("Delivery records");self.clear()
         def action(home):
@@ -218,3 +280,4 @@ def main():
     root=tk.Tk(className="Grade Delivery");App(root);root.mainloop()
 
 if __name__=="__main__":main()
+

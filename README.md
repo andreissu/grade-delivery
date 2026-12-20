@@ -4,9 +4,9 @@
 
 Grade Delivery is a private, on-demand macOS utility for students who are authorised to access their own ManageBac assessments. It reads visible assessment results in a dedicated local browser, compares them with the last successful check, and sends a clean email digest when a grade or teacher comment changes.
 
-No cloud account. No scheduled scraper. No subscription. No central grade database.
+No required cloud account. No scheduled scraper. No subscription. No developer-controlled grade database. DPDash is optional.
 
-> **Early release (v0.2.4):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
+> **Early release (v0.3.0):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
 
 ## What you get
 
@@ -14,6 +14,7 @@ No cloud account. No scheduled scraper. No subscription. No central grade databa
 | --- | --- |
 | Manual grade checks | Open a Finder launcher whenever you want to check. |
 | Change detection | New grades, revised marks, visible comments and confirmed removals. |
+| DPDash integration | Optional, personal API key; backfills missing grades and sends new grades during manual checks. |
 | Personal email delivery | Use your own authorised SMTP mailbox and recipient. |
 | Private records | Encrypted grade and notification payloads in local SQLite; metadata remains visible. |
 | Dedicated browser | Sign in normally; session data stays on your Mac. |
@@ -36,6 +37,18 @@ Windows and Linux are **not currently supported** by the interactive app; the of
 Download the **Grade-Delivery-vX.Y.Z-macOS.zip** asset from the Releases page (not GitHub's automatic Source code ZIP). Extract it and double-click **Install Grade Delivery.app**. Click Install, or Update if an existing installation is detected. Both Grade Delivery and Update Grade Delivery will be installed in your **home** Applications folder (`~/Applications`), not the system `/Applications` folder. If Python 3.11+ with Tk is missing, the installer offers to open the official Python download page; install Python using its graphical macOS installer, then reopen Grade Delivery's installer. No Terminal, Git or administrator access is required for Grade Delivery itself. The app is unsigned, and Gatekeeper may request approval; inspect the source and follow Apple's documented procedure only if you trust the release. Close Grade Delivery before updating.
 
 Updates preserve `~/.grade-delivery/settings.json`, the browser profile, database and the existing Keychain service and installation ID. macOS may ask you to approve Keychain access again. The browser uses one consistent visible Chromium mode and the existing profile, because switching to headless mode caused repeated sign-in on a tested installation. If already signed in, you may minimise the window while the check finishes. Access denials, identity mismatches and rate limits stop the check. Other SSO redirect layouts may need separate support.
+
+## Connect Sisu's DPDash (optional)
+
+1. In [DPDash](https://dpdash.andreisisu.com/), open **Settings → API & Integrations** and confirm your PIN there.
+2. Create a separate key named **Grade Delivery** with **Add grades**, **Read subjects**, and **Read grades** enabled. Copy the key when shown. Do not share it or paste your PIN into Grade Delivery.
+3. In Grade Delivery, select **DPDash integration** in the sidebar, choose **1 — Connect / replace API key**, paste the key, and confirm the displayed DPDash account is yours. The key is stored in macOS Keychain, not in settings.json or the repo.
+4. Select **Check grades**. Existing local assessments and all currently visible graded assignments are considered on the first successful check, even if email has already established a baseline. Every later manual check also reconciles the local grade history. Email delivery continues separately.
+5. Inspect the DPDash results in Grade Delivery and your DPDash gradebook. Open or return to DPDash to refresh. If subjects are unmatched, use **DPDash integration → 2 — Map unmatched subjects**, then check again.
+
+The integration reads your DPDash gradebook to avoid reimporting existing entries, and uses a stable ManageBac assessment ID with every write. Exact manual matches are skipped; conflicting title/subject matches are flagged for review instead of creating a possible duplicate. Assignment due dates (not marking or import dates) are used. Grades missing a verified date, a supported score, or an unambiguous subject mapping are reported and not fabricated. Historical records no longer visible in ManageBac can only be imported if their due date was previously captured. Letter-marked TOK assessment grades are supported; the final TOK core grade is not modified. When the source category matches one of your DPDash categories it is used; otherwise DPDash uses its documented default category, which you can edit in DPDash to correct the weight.
+
+The API is create-only: edited grades, removals, and changes to dates of already imported grades must be handled in DPDash itself. Interrupted imports can safely be retried on the next manual check. API errors do not undo local storage or email delivery. No grade feedback or credentials are sent to DPDash. Disable the integration with option 3; revoke its key in DPDash Settings if you no longer use it. See [API documentation](https://dpdash.andreisisu.com/developers/).
 
 ## Updating without Git or a GitHub account
 
@@ -115,7 +128,7 @@ The default local data directory is `~/.grade-delivery/`:
 - `state.sqlite`: encrypted assessment/feedback payloads, private change history and encrypted mail queue. Task identifiers, timestamps and delivery metadata are not encrypted.
 - `run.lock`: prevents overlapping operations on the same data directory.
 
-The Fernet encryption key and SMTP password are stored in macOS Keychain under the service **Grade Delivery**. Keep the computer, profile and account private, enable FileVault, and store any backups securely. Email providers and recipients can read the email contents. Grade Delivery does not implement end-to-end email encryption. It has no telemetry, public dashboard or developer-controlled server. The only live service connections are the browser's normal login/student-page traffic, your configured SMTP server, and public GitHub release metadata/assets when you explicitly use the separate updater. Installation or dependency repair may also fetch Python packages and Chromium. The updater does not transmit grades, email settings or Keychain values.
+The Fernet encryption key and SMTP password are stored in macOS Keychain under the service **Grade Delivery**. Keep the computer, profile and account private, enable FileVault, and store any backups securely. Email providers and recipients can read the email contents. Grade Delivery does not implement end-to-end email encryption. It has no telemetry, public dashboard or developer-controlled server. With DPDash enabled, assessment title, marks, due date, subject/category, source and stable assignment ID are also sent to the DPDash API, and the app reads the connected gradebook and subject list. Without the integration, the only live service connections are the browser's normal login/student-page traffic, your configured SMTP server, and public GitHub release metadata/assets when you explicitly use the separate updater. Installation or dependency repair may also fetch Python packages and Chromium. The updater does not transmit grades, email settings or Keychain values. The DPDash API key is an additional Keychain entry; its account mapping is encrypted in local SQLite.
 
 Use a dedicated student account. Display-name verification is not a globally unique identity check, so do not switch accounts inside the dedicated browser. To configure a different student or school, use a separate data directory with the CLI; the existing database's account binding cannot be changed in place. Do not copy your old private project's database into this edition.
 
@@ -160,3 +173,4 @@ python3 -m venv .venv
 Offline tests use fictional records and mock SMTP transport. They do not contact ManageBac, Keychain or any real mail server. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). The optional GitHub CI workflow runs these offline tests only; it does not collect grades, run scheduled checks, read secrets or send email.
 
 Licensed under the [MIT License](LICENSE). ManageBac and related marks belong to their respective owners. Use is subject to school and platform rules; the software licence does not grant permission to access third-party services.
+

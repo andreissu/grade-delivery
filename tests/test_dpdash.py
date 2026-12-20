@@ -1,0 +1,97 @@
+"""Offline DPDash tests; never use a real token or student."""
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+from cryptography.fernet import Fernet
+from grade_delivery.dpdash import Client, APIError, sync, make_payload, matching_existing, find_subject
+from grade_delivery.source import parse_due_date, parse_score, tile_due_date
+from grade_delivery.store import Store
+from test_core import row, SCHOOL
+
+SUBJECT = {"id":"astronomy-hl","name":"Astronomy","level":"HL","section":"subject",
+           "categories":[{"id":"test","label":"Test"}]}
+TOK = {"id":"tok","name":"Theory of Knowledge","level":"Core","section":"tok","categories":[]}
+
+class DPDashTests(unittest.TestCase):
+    def setup_client(self):
+        client=Mock()
+        client.account.return_value="fictional"
+        client.subjects.return_value=[SUBJECT,TOK]
+        client.grades.return_value=[]
+        client.add.side_effect=lambda payload: {"duplicate":False,"grade":dict(payload,id="api_fake")}
+        return client
+
+    def test_due_dates(self):
+        self.assertEqual(parse_due_date(["Due 19 December 2026"]), "2026-12-19")
+        self.assertEqual(parse_due_date(["2026-12-19T23:59:00+02:00"]), "2026-12-19")
+        self.assertEqual(parse_due_date(["Dec 19, 2026"]), "2026-12-19")
+        self.assertIsNone(parse_due_date(["Today"]))
+        self.assertIsNone(parse_due_date(["2026-12-19","2026-12-20"]))
+        tile=Mock()
+        tile.evaluate.return_value=["Due: 19 December 2026"]
+        self.assertEqual(tile_due_date(tile),"2026-12-19")
+        self.assertIn(r"\b",tile.evaluate.call_args.args[0])
+        self.assertIn(r"\n",tile.evaluate.call_args.args[0])
+
+    def test_payload(self):
+        payload=make_payload(row(0,due_date="2026-12-19",ib="1",kind="Test"),SUBJECT)
+        self.assertEqual(payload,{"subject_id":"astronomy-hl","title":"Fictional assignment",
+                        "date":"2026-12-19","source":"Grade Delivery","external_id":"managebac-assessment-1",
+                        "score":0,"max_score":20,"grade":1,"category":"test"})
+        with self.assertRaises(ValueError):make_payload(row(12),SUBJECT)
+        with self.assertRaises(ValueError):make_payload(row(ib="7",due_date="2026-12-19"),SUBJECT)
+
+    def test_tok(self):
+        self.assertEqual(parse_score("B+", "B+",tok=True),("B+",None,None))
+        r=row(ib="B+",subject="Theory of Knowledge",due_date="2026-12-05")
+        self.assertEqual(find_subject(r,[SUBJECT,TOK],{}),TOK)
+        self.assertEqual(make_payload(r,TOK)["grade"],"B+")
+
+    def test_subject_match(self):
+        self.assertEqual(find_subject(row(5),[SUBJECT],{}),SUBJECT)
+        self.assertIsNone(find_subject(row(5,subject="Astronomy SL"),[SUBJECT],{}))
+        self.assertEqual(find_subject(row(5,subject="Space Science"),[SUBJECT],{"Space Science":"astronomy-hl"}),SUBJECT)
+
+    def test_backfill_manual_match_and_repeated_check(self):
+        with tempfile.TemporaryDirectory() as d, Store(Path(d)/"db",Fernet.generate_key().decode(),SCHOOL,"Fictional") as store:
+            r1=row(14,due_date="2026-10-01")
+            r2=row(15,task=2,title="Second",due_date="2026-11-01")
+            store.apply([r1,r2],"student@example.invalid")
+            self.assertEqual(store.mail_status(),{})  # baseline stays silent
+            client=self.setup_client()
+            client.grades.return_value=[dict(make_payload(r1,SUBJECT),source=None,external_id=None)]
+            result=sync(store,client,"fictional",{},lambda _:None)
+            self.assertEqual(result,{"added":1,"existing":1,"skipped":0})
+            sent=client.add.call_args.args[0]
+            self.assertEqual(sent["date"],"2026-11-01")
+            client.grades.return_value.append(dict(sent,id="api_fake"))
+            client.add.reset_mock()
+            self.assertEqual(sync(store,client,"fictional",{},lambda _:None)["existing"],2)
+            client.add.assert_not_called()
+
+    def test_account_mismatch(self):
+        client=self.setup_client()
+        with self.assertRaises(APIError):sync(Mock(),client,"wrong",{})
+        client.add.assert_not_called()
+
+    def test_retry_after_failure_and_duplicate(self):
+        with tempfile.TemporaryDirectory() as d, Store(Path(d)/"db",Fernet.generate_key().decode(),SCHOOL,"Fictional") as store:
+            store.apply([row(15,due_date="2026-12-01")],"student@example.invalid")
+            client=self.setup_client()
+            client.add.side_effect=APIError("network failure")
+            with self.assertRaises(APIError):sync(store,client,"fictional",{})
+            client.add.side_effect=lambda p:{"duplicate":True,"grade":dict(p,status="deleted_by_user")}
+            self.assertEqual(sync(store,client,"fictional",{},lambda _:None)["existing"],1)
+
+    def test_manual_conflict(self):
+        p=make_payload(row(12,due_date="2026-12-19"),SUBJECT)
+        self.assertIn("possible",matching_existing(p,[dict(p,source=None,external_id=None,date="2026-12-20")]))
+
+    def test_pagination(self):
+        c=Client("dpd_"+"a"*43)
+        with patch.object(c,"request",side_effect=[{"grades":[{"id":"a"}],"total":2},{"grades":[{"id":"b"}],"total":2}]) as request:
+            self.assertEqual(len(c.grades()),2)
+            self.assertEqual(request.call_args.args[0],"/grades?limit=500&offset=1")
+
+if __name__=="__main__":unittest.main()

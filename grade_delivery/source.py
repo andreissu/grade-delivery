@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
 from .config import Settings, private_directory
 
 
@@ -20,7 +21,7 @@ class Limited(Exception):
     """A server rate limit; respect Retry-After."""
 
 
-def parse_score(raw: str, heading: str | None = None):
+def parse_score(raw: str, heading: str | None = None, *, tok=False):
     if raw == "N/A" and heading is None:
         return None, None, None
     criteria = None
@@ -32,7 +33,7 @@ def parse_score(raw: str, heading: str | None = None):
             raise Incomplete("Unknown rubric format")
         raw = raw.strip() + " pts"
     ib = heading if not criteria else None
-    if ib and not re.fullmatch("[1-7]", ib):
+    if ib and not re.fullmatch(r"[1-7]|[A-F][+-]?" if tok else r"[1-7]", ib):
         raise Incomplete("Unknown grade heading")
     if ib and not raw.startswith(ib):
         raise Incomplete("Grade heading does not match score")
@@ -43,6 +44,58 @@ def parse_score(raw: str, heading: str | None = None):
     ):
         raise Incomplete("Unknown score format")
     return ib, pts, criteria
+
+
+def parse_due_date(candidates):
+    """Accept explicit calendar dates only; never substitute today or a graded date."""
+    dates = set()
+    for candidate in candidates:
+        text = " ".join(candidate.split())
+        patterns = [
+            (r"\b\d{4}-\d{2}-\d{2}\b|\b\d{4}-\d{2}-\d{2}(?=T)", "%Y-%m-%d"),
+            (r"\b\d{1,2} [A-Za-z]{3,9} \d{4}\b", "%d %B %Y"),
+            (r"\b\d{1,2} [A-Za-z]{3} \d{4}\b", "%d %b %Y"),
+            (r"\b[A-Za-z]{3,9} \d{1,2},? \d{4}\b", "%B %d %Y"),
+            (r"\b[A-Za-z]{3} \d{1,2},? \d{4}\b", "%b %d %Y"),
+            (r"\b\d{1,2}/\d{1,2}/\d{4}\b", "%d/%m/%Y"),
+        ]
+        for pattern, fmt in patterns:
+            for match in re.findall(pattern, text):
+                try:
+                    parsed = datetime.strptime(match.replace(",", ""), fmt).date()
+                    if 2000 <= parsed.year <= 2100:
+                        dates.add(parsed.isoformat())
+                except ValueError:
+                    pass
+    return next(iter(dates)) if len(dates) == 1 else None
+
+
+def tile_due_date(tile):
+    # Prefer machine-readable due-date attributes, then explicitly labelled
+    # deadline text. Do not use generic timestamps from comments or marks.
+    candidates = tile.evaluate(r"""el => {
+        const out = [];
+        for (const node of [el, ...el.querySelectorAll('[data-due-date], [data-deadline], [class*="due-date"], [class*="due_date"], [class*="deadline"], [aria-label], time')]) {
+            for (const key of ['data-due-date', 'data-deadline']) {
+                if (node.hasAttribute(key)) out.push(node.getAttribute(key));
+            }
+            const label = node.getAttribute('aria-label') || '';
+            const cls = typeof node.className === 'string' ? node.className : '';
+            if (/\b(?:due|deadline)\b/i.test(label) || /due[-_]date|deadline/i.test(cls)) {
+                out.push(label, node.innerText || '', node.getAttribute('datetime') || '');
+                for (const t of node.querySelectorAll('time[datetime]')) out.push(t.getAttribute('datetime'));
+            }
+        }
+        for (const line of (el.innerText || '').split(/\n/)) {
+            if (/^\s*(?:due(?: date)?|deadline)\s*[:–-]?\s+/i.test(line)) out.push(line);
+        }
+        const lines = (el.innerText || '').split(/\n/).map(x=>x.trim()).filter(Boolean);
+        for (let i=0; i<lines.length-1; i++) {
+            if (/^(?:due(?: date)?|deadline)[: ]*$/i.test(lines[i])) out.push(lines[i+1]);
+        }
+        return out;
+    }""")
+    return parse_due_date(candidates)
 
 
 def parse_tile(tile, root):
@@ -56,7 +109,8 @@ def parse_tile(tile, root):
     score = tile.locator(".f-task-score")
     raw = " ".join(score.inner_text().split()) if score.count() else "Unknown"
     h = score.locator("h4")
-    ib, pts, criteria = parse_score(raw, h.inner_text().strip() if h.count() else None)
+    tok = bool(re.search(r"\bTOK\b|Theory of Knowledge", subject, re.I))
+    ib, pts, criteria = parse_score(raw, h.inner_text().strip() if h.count() else None, tok=tok)
     footer = tile.locator(".f-tile__footer")
     note = None
     if footer.count():
@@ -70,7 +124,7 @@ def parse_tile(tile, root):
                 level=level[1] if level else None,
                 kind=" · ".join(tile.locator(".badge-label").all_inner_texts()), url=root + path,
                 mark=float(pts[1]) if pts else None, maximum=float(pts[2]) if pts else None,
-                ib=ib, feedback=note, criteria=criteria, status=raw)
+                ib=ib, feedback=note, criteria=criteria, status=raw, due_date=tile_due_date(tile))
 
 
 def check_page(page, settings: Settings):
@@ -125,8 +179,14 @@ def collect(page, settings: Settings, limits: list[str] | None = None):
                     raise Incomplete("Unsupported graded task type")
                 continue
             row = parse_tile(tile, settings.school)
-            if row["id"] in found and found[row["id"]] != row:
-                raise Incomplete("Inconsistent task snapshot")
+            if row["id"] in found:
+                previous = found[row["id"]]
+                if not row.get("due_date"):
+                    row["due_date"] = previous.get("due_date")
+                if not previous.get("due_date"):
+                    previous["due_date"] = row.get("due_date")
+                if previous != row:
+                    raise Incomplete("Inconsistent task snapshot")
             found[row["id"]] = row
     if not found:
         raise Incomplete("No class tasks found")
@@ -140,7 +200,7 @@ def is_login_page(url: str, school: str) -> bool:
         page.path == "/login" or page.path.startswith("/login/"))
 
 
-def fetch(settings: Settings, profile: Path):
+def fetch(settings: Settings, profile: Path, *, backfill_dates=False, known_dates=None):
     # Keep one consistent browser mode and profile across checks.
     # Headless session reuse is not reliable on all school deployments.
     profile = private_directory(profile)
@@ -163,8 +223,28 @@ def fetch(settings: Settings, profile: Path):
                 page.wait_for_url(settings.school + "/student/**", timeout=300000)
             check_page(page, settings)
             print("Student session verified. You can minimise the browser while grades are retrieved.", flush=True)
-            return collect(page, settings, limits)
+            rows = collect(page, settings, limits)
+            if backfill_dates:
+                # Some layouts omit dates from task tiles. Read the same ordinary
+                # student assignment page for an explicitly labelled deadline.
+                for row in rows:
+                    if limits:
+                        raise Limited(limits[0])
+                    if not row.get("due_date"):
+                        row["due_date"] = (known_dates or {}).get(row["id"])
+                    if row.get("due_date") or not any(row.get(k) is not None for k in ("mark", "ib", "criteria")):
+                        continue
+                    try:
+                        response = page.goto(row["url"], wait_until="domcontentloaded", timeout=20000)
+                        check_response(response)
+                        check_page(page, settings)
+                        row["due_date"] = tile_due_date(page.locator("body"))
+                    except (BrowserTimeout, Incomplete, ConnectionError):
+                        # Missing due dates never erase marks or imply today's date.
+                        continue
+            return rows
         finally:
             context.close()
             if limits:
                 raise Limited(limits[0])
+

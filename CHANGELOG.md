@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 — DPDash integration
+
+- Optional DPDash connection with a personal Keychain-backed API key, account confirmation and subject mapping.
+- First and subsequent checks reconcile the saved assessment history with DPDash, including manual entries, without sending historical emails.
+- Use verified assignment deadlines, stable external IDs, and TOK assessment grades; skip ambiguous or unsupported data.
+- Sequential bounded requests, duplicate-safe retries and independent email delivery.
+- Local data, existing Keychain items, browser profile and updater remain compatible.
+- Offline API tests; live ManageBac deadline extraction and DPDash account sync require verification.
+
 ## 0.2.4 — macOS menu branding
 
 - Set the native macOS process name and Tk application class before creating the first window, so the app menu uses the Grade Delivery name rather than Python.
@@ -52,3 +61,4 @@ Live macOS desktop installation, Keychain access and headless session persistenc
 - Offline regression tests and public documentation.
 
 Known limitations: generalised edition requires live macOS validation; only the supported English-language task layout is implemented. No Windows/Linux interactive app, scheduled checks, central server or official ManageBac affiliation.
+

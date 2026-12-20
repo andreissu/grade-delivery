@@ -31,7 +31,8 @@ def validate(row, school):
         value = row[key]
         if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0):
             raise Incomplete("Invalid points")
-    if row["ib"] is not None and row["ib"] not in tuple(str(i) for i in range(1, 8)):
+    tok_letter = bool(re.search(r"\bTOK\b|Theory of Knowledge", row["subject"], re.I) and re.fullmatch(r"[A-F][+-]?", str(row["ib"])))
+    if row["ib"] is not None and row["ib"] not in tuple(str(i) for i in range(1, 8)) and not tok_letter:
         raise Incomplete("Invalid IB grade")
     if row["criteria"] is not None and (not isinstance(row["criteria"], dict) or not row["criteria"] or not all(isinstance(k, str) and isinstance(v, str) and re.fullmatch(r"\d+/\d+", v) for k,v in row["criteria"].items())):
         raise Incomplete("Invalid rubric")
@@ -109,6 +110,8 @@ class Store:
                         pending[key] = True
                         continue
                 pending.pop(key, None)
+                if not row.get("due_date") and old.get("due_date"):
+                    row = dict(row, due_date=old["due_date"])
                 diff = {k for k in FIELDS if old.get(k) != row[k]}
                 if diff and not first:
                     labels = []
@@ -167,3 +170,4 @@ class Store:
                 self.db.execute("UPDATE mail SET status=?,tries=?,due=? WHERE id=?",
                                 (status, tries+1, int(time.time())+min(21600, 300*2**tries), mid))
         return self.mail_status()
+

@@ -23,7 +23,7 @@ if ! mkdir "$lock" 2>/dev/null; then echo "Another installer is running (or a pr
 stage=""
 cleanup() { if [[ -n "$stage" ]]; then rm -rf "$stage"; fi; rmdir "$lock" 2>/dev/null || true; }
 trap cleanup EXIT
-version="0.2.4"
+version="0.3.0"
 if [[ -e "$app" ]]; then
   bundle_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")
   if [[ "$bundle_id" != org.grade-delivery.desktop ]]; then echo "Unexpected application at target path."; exit 1; fi
@@ -99,7 +99,7 @@ LAUNCH
 <key>CFBundleDisplayName</key><string>$name</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleVersion</key><string>7</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
@@ -141,3 +141,4 @@ echo "Installed Grade Delivery $version and Update Grade Delivery."
 echo "Both apps are located in: $HOME/Applications"
 echo "Existing ~/.grade-delivery settings and Keychain items were not changed."
 if [[ "$no_open" == 0 ]]; then /usr/bin/open "$HOME/Applications"; /usr/bin/open "$app"; fi
+
