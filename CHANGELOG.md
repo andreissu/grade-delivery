@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 — Updater compatibility hotfix
+
+- Prefer the existing installed Python interpreter when upgrading introduces new dependencies (including the menu bar Cocoa bridge); create a separate validated runtime without modifying the old environment.
+- Use the updater's current Python as a fallback and recognise its installed runtime from the graphical installer.
+- Report actionable installation stages while avoiding disclosure of raw dependency output.
+- Add a release workflow regression test for the actual v0.4.0 updater extraction and dependency migration with a Finder-like PATH.
+
 ## 0.5.0 — Local scheduling and menu bar
 
 - Add an opt-in desktop schedule (15–240 minutes), off by default, with private preferences and no persistent background service.

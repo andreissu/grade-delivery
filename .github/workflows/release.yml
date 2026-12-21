@@ -14,6 +14,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -43,6 +45,47 @@ jobs:
           bash install.sh --update --no-open
           grep -qx 'fictional sentinel' "$HOME/.grade-delivery/installation-test"
           GRADE_REQUIRE_BROWSER_TEST=1 python -m unittest discover -s tests -p test_calendar_browser.py -v
+      - name: Verify legacy updater dependency migration (v0.4.0)
+        run: |
+          export GRADE_INSTALL_PYTHON="$(command -v python)"
+          export HOME="$(mktemp -d)"
+          export PLAYWRIGHT_BROWSERS_PATH="$HOME/browsers"
+          legacy="$(mktemp -d)"
+          git archive v0.4.0 | tar -x -C "$legacy"
+          (cd "$legacy" && bash install.sh --no-open)
+          app="$HOME/Applications/Grade Delivery.app"
+          old_python="$(cat "$app/Contents/Resources/runtime-path")"
+          "$old_python" -c 'import importlib.util; assert importlib.util.find_spec("AppKit") is None'
+          mkdir -p "$HOME/.grade-delivery"
+          printf 'fictional sentinel\n' > "$HOME/.grade-delivery/installation-test"
+          version="$(python -c 'from grade_delivery import __version__; print(__version__)')"
+          archive="$PWD/dist/Grade-Delivery-v$version-macOS.zip"
+          # Run the actual installed v0.4.0 unpacker and reproduce its
+          # subprocess invocation without an installer Python override.
+          cd "$HOME/Applications/Update Grade Delivery.app/Contents/Resources"
+          "$old_python" - "$archive" "$version" <<'PY'
+          import os, subprocess, sys, tempfile
+          from pathlib import Path
+          from grade_delivery.updater import unpack, installed_version
+          assert installed_version() == "0.4.0"
+          with tempfile.TemporaryDirectory() as temp:
+              source = unpack(Path(sys.argv[1]), Path(temp), "v" + sys.argv[2])
+              env = os.environ.copy()
+              env.pop("GRADE_INSTALL_PYTHON", None)
+              env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+              process = subprocess.run(["/bin/bash", str(source / "install.sh"), "--update", "--no-open"],
+                                       cwd=source, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+              print(process.stdout)
+              process.check_returncode()
+              assert "Creating a new environment using the installed Python runtime." in process.stdout
+          assert installed_version() == sys.argv[2]
+          PY
+          new_python="$(cat "$app/Contents/Resources/runtime-path")"
+          test "$new_python" != "$old_python"
+          "$new_python" -c 'import AppKit, tkinter, cryptography, playwright'
+          "$old_python" -c 'import importlib.util; assert importlib.util.find_spec("AppKit") is None'
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$HOME/Applications/Update Grade Delivery.app/Contents/Info.plist")" = "$version"
+          grep -qx 'fictional sentinel' "$HOME/.grade-delivery/installation-test"
       - uses: actions/upload-artifact@v4
         with:
           name: macOS-release
