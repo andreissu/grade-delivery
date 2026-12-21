@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Local scheduling and menu bar
+## 0.5.0 — Local scheduling and menu bar
 
 - Add an opt-in desktop schedule (15–240 minutes), off by default, with private preferences and no persistent background service.
 - Add a native MB menu bar item for manual checks, showing or hiding the desktop window, and quitting.
