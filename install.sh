@@ -1,35 +1,43 @@
 #!/bin/bash
 # User-local installation or update; no sudo or security overrides.
-set -euo pipefail
+set -Eeuo pipefail
+# Only these fixed stage names are returned to the updater (not raw pip output).
+phase="preflight"
+trap 'printf "GRADE_INSTALL_ERROR: %s\n" "$phase" >&2' ERR
+fail() {
+  printf '%s\n' "$2" >&2
+  printf 'GRADE_INSTALL_ERROR: %s\n' "$1" >&2
+  exit 1
+}
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 cd "$(dirname "$0")"
 update_only=0
 no_open=0
 for arg in "$@"; do
-  case "$arg" in --update) update_only=1;; --no-open) no_open=1;; *) echo "Unknown installer option."; exit 1;; esac
+  case "$arg" in --update) update_only=1;; --no-open) no_open=1;; *) fail preflight "Unknown installer option.";; esac
 done
-if [[ "$(uname -s)" != Darwin ]]; then echo "macOS is required."; exit 1; fi
+if [[ "$(uname -s)" != Darwin ]]; then fail preflight "macOS is required."; fi
 support="$HOME/Library/Application Support/Grade Delivery"
 runtime="$support/runtime"
 app="$HOME/Applications/Grade Delivery.app"
 updater="$HOME/Applications/Update Grade Delivery.app"
 umask 077
 mkdir -p "$runtime" "$HOME/Applications" "$support/backups"
-if [[ "$update_only" == 1 && ! -d "$app" ]]; then echo "Grade Delivery is not installed."; exit 1; fi
-if /usr/bin/pgrep -f '[g]rade_delivery[.]gui' >/dev/null; then echo "Quit Grade Delivery before updating."; exit 1; fi
+if [[ "$update_only" == 1 && ! -d "$app" ]]; then fail not-installed "Grade Delivery is not installed."; fi
+if /usr/bin/pgrep -f '[g]rade_delivery[.]gui' >/dev/null; then fail running "Quit Grade Delivery before updating."; fi
 # Prevent two installers from modifying the application at the same time.
 lock="$support/install.lock"
-if ! mkdir "$lock" 2>/dev/null; then echo "Another installer is running (or a previous one was interrupted)."; exit 1; fi
+if ! mkdir "$lock" 2>/dev/null; then fail locked "Another installer is running (or a previous one was interrupted)."; fi
 stage=""
 cleanup() { if [[ -n "$stage" ]]; then rm -rf "$stage"; fi; rmdir "$lock" 2>/dev/null || true; }
 trap cleanup EXIT
-version="0.5.0"
+version="0.5.1"
 if [[ -e "$app" ]]; then
   bundle_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")
-  if [[ "$bundle_id" != org.grade-delivery.desktop ]]; then echo "Unexpected application at target path."; exit 1; fi
+  if [[ "$bundle_id" != org.grade-delivery.desktop ]]; then fail bundle "Unexpected application at target path."; fi
   current=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")
-  if [[ ! "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "Unknown installed version."; exit 1; fi
-  if [[ "$(/usr/bin/printf '%s\n%s\n' "$current" "$version" | /usr/bin/sort -t . -k1,1n -k2,2n -k3,3n | tail -1)" != "$version" ]]; then echo "Refusing to downgrade the installed app."; exit 1; fi
+  if [[ ! "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then fail bundle "Unknown installed version."; fi
+  if [[ "$(/usr/bin/printf '%s\n%s\n' "$current" "$version" | /usr/bin/sort -t . -k1,1n -k2,2n -k3,3n | tail -1)" != "$version" ]]; then fail downgrade "Refusing to downgrade the installed app."; fi
   echo "Existing version $current detected; applying $version without changing personal data."
 fi
 # Reuse existing compatible Python and Chromium. A new dependency environment is
@@ -64,15 +72,38 @@ fi
 if compatible "$active"; then
   echo "Reusing installed Python dependencies and Chromium."
 else
-  PYTHON="${GRADE_INSTALL_PYTHON:-$(command -v python3 || true)}"
-  if [[ -z "$PYTHON" ]]; then echo "Install Python 3.11+ from python.org."; exit 1; fi
-  "$PYTHON" -c 'import sys, tkinter; assert sys.version_info >= (3,11)' || { echo "Install Python 3.11+ with Tk from python.org."; exit 1; }
+  phase="python"
+  # The updater is launched by Finder and its PATH may point to Apple's old
+  # system Python. Prefer the interpreter already used by the installed app.
+  # CPython's venv module creates a fresh environment from the base interpreter
+  # even when invoked from an existing venv; never modify the old runtime.
+  PYTHON=""
+  for py in "$active" "${GRADE_INSTALL_PYTHON:-}" \
+      /Library/Frameworks/Python.framework/Versions/Current/bin/python3 \
+      /opt/homebrew/bin/python3 /usr/local/bin/python3 "$(command -v python3 || true)" /usr/bin/python3; do
+    if [[ -n "$py" && -x "$py" ]] && "$py" -c 'import sys, tkinter, venv, ensurepip; assert sys.version_info >= (3,11)' >/dev/null 2>&1; then
+      PYTHON="$py"
+      break
+    fi
+  done
+  [[ -n "$PYTHON" ]] || fail python "Install Python 3.11+ with Tk from python.org."
+  if [[ "$PYTHON" == "$active" ]]; then
+    echo "Creating a new environment using the installed Python runtime."
+  else
+    echo "Creating a new environment using a compatible Python installation."
+  fi
+  phase="environment"
   envdir="$(mktemp -d "$runtime/venv-XXXXXX")"
   "$PYTHON" -m venv "$envdir"
   active="$envdir/bin/python"
+  phase="dependencies"
   "$active" -m pip install -r requirements.txt
+  phase="chromium"
   "$active" -m playwright install chromium
+  phase="runtime-validation"
+  compatible "$active" || fail runtime-validation "The new runtime or browser could not be verified."
 fi
+phase="bundles"
 stage="$(mktemp -d "$HOME/Applications/.grade-delivery.XXXXXX")"
 "$active" tools/make_icons.py "$stage/icons"
 build_bundle() {
@@ -101,7 +132,7 @@ LAUNCH
 <key>CFBundleDisplayName</key><string>$name</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>13</string>
+<key>CFBundleVersion</key><string>14</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
@@ -110,37 +141,40 @@ PLIST
 }
 build_bundle "$stage/main.app" "Grade Delivery" "grade_delivery.gui" "org.grade-delivery.desktop"
 build_bundle "$stage/updater.app" "Update Grade Delivery" "grade_delivery.updater" "org.grade-delivery.updater"
-if /usr/bin/pgrep -f '[g]rade_delivery[.]gui' >/dev/null; then echo "Quit Grade Delivery before updating."; exit 1; fi
+if /usr/bin/pgrep -f '[g]rade_delivery[.]gui' >/dev/null; then fail running "Quit Grade Delivery before updating."; fi
+phase="replacement"
 backupdir="$(mktemp -d "$support/backups/version-XXXXXX")"
 if [[ -e "$updater" ]]; then
   updater_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$updater/Contents/Info.plist")
-  if [[ "$updater_id" != org.grade-delivery.updater ]]; then echo "Unexpected updater at target path."; exit 1; fi
+  if [[ "$updater_id" != org.grade-delivery.updater ]]; then fail bundle "Unexpected updater at target path."; fi
   mv "$updater" "$backupdir/updater.app"
 fi
 if [[ -e "$app" ]]; then
   if ! mv "$app" "$backupdir/main.app"; then
     [[ ! -e "$backupdir/updater.app" ]] || mv "$backupdir/updater.app" "$updater"
-    exit 1
+    fail replacement "Could not move the existing application."
   fi
 fi
 if ! mv "$stage/main.app" "$app"; then
   [[ ! -e "$backupdir/main.app" ]] || mv "$backupdir/main.app" "$app"
   [[ ! -e "$backupdir/updater.app" ]] || mv "$backupdir/updater.app" "$updater"
-  exit 1
+  fail replacement "Could not replace the main application."
 fi
 if ! mv "$stage/updater.app" "$updater"; then
   mv "$app" "$stage/failed.app"
   [[ ! -e "$backupdir/main.app" ]] || mv "$backupdir/main.app" "$app"
   [[ ! -e "$backupdir/updater.app" ]] || mv "$backupdir/updater.app" "$updater"
-  exit 1
+  fail replacement "Could not replace the updater."
 fi
+phase="bundle-validation"
 for bundle in "$app" "$updater"; do
   /usr/bin/plutil -lint "$bundle/Contents/Info.plist"
-  [[ -x "$bundle/Contents/MacOS/GradeDelivery" ]] || exit 1
+  [[ -x "$bundle/Contents/MacOS/GradeDelivery" ]] || fail bundle-validation "Application launcher could not be verified."
   /usr/bin/touch "$bundle"
 done
 echo "Installed Grade Delivery $version and Update Grade Delivery."
 echo "Both apps are located in: $HOME/Applications"
 echo "Existing ~/.grade-delivery settings and Keychain items were not changed."
+phase="launch"
 if [[ "$no_open" == 0 ]]; then /usr/bin/open "$HOME/Applications"; /usr/bin/open "$app"; fi
 

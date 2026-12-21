@@ -124,6 +124,54 @@ def unpack(archive, directory, tag):
         raise ValueError("Package version mismatch")
     return source
 
+# Keep installer diagnostics useful without displaying arbitrary command output
+# (which can include personal filesystem paths or package-index credentials).
+INSTALL_ERRORS = {
+    "preflight": "Check macOS and access to your home Applications folder.",
+    "not-installed": "Grade Delivery is not installed in your home Applications folder.",
+    "running": "Quit Grade Delivery completely (including the menu bar) and try again.",
+    "locked": "Another installation may be active. Quit installers and check whether an interrupted installation left a lock.",
+    "bundle": "The existing application bundle could not be recognised. Check the installed app.",
+    "downgrade": "The installer refused to downgrade your existing version.",
+    "python": "A compatible Python 3.11+ installation with Tk was not found. Install Python from python.org.",
+    "environment": "Could not create a new Python environment. Check disk space and Python installation.",
+    "dependencies": "Python dependencies could not be installed. Check the internet connection and Python compatibility.",
+    "chromium": "Chromium could not be installed. Check the internet connection and disk space.",
+    "runtime-validation": "The replacement Python or Chromium environment failed validation.",
+    "bundles": "Could not construct the new application bundles.",
+    "replacement": "Could not replace the application bundles. Check Applications folder permissions.",
+    "bundle-validation": "The installed application bundle could not be verified.",
+    "launch": "The application could not be opened.",
+}
+
+
+def installer_failure(output, returncode):
+    for line in reversed(output.splitlines()):
+        if line.startswith("GRADE_INSTALL_ERROR: "):
+            code = line.removeprefix("GRADE_INSTALL_ERROR: ").strip()
+            if code in INSTALL_ERRORS:
+                return "Installer stopped: " + INSTALL_ERRORS[code]
+    # Older release scripts did not provide stage information.
+    for line in output.splitlines():
+        if line == "Quit Grade Delivery before updating.":
+            return "Installer stopped: " + INSTALL_ERRORS["running"]
+        if line == "Another installer is running (or a previous one was interrupted).":
+            return "Installer stopped: " + INSTALL_ERRORS["locked"]
+    return f"Installer stopped (exit {returncode}). Open the official release's graphical installer for details."
+
+
+def apply_installer(source, *, python=None):
+    """Use the same Python already running this updater, not Finder's PATH."""
+    import sys
+    env = os.environ.copy()
+    env["GRADE_INSTALL_PYTHON"] = str(python or sys.executable)
+    process = subprocess.run(["/bin/bash", str(source / "install.sh"), "--update", "--no-open"],
+                             cwd=source, env=env, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, timeout=900)
+    if process.returncode:
+        raise RuntimeError(installer_failure(process.stdout, process.returncode))
+
+
 class Updater:
     def __init__(self, root):
         self.root=root
@@ -191,10 +239,7 @@ class Updater:
                 download(asset,archive)
                 source=unpack(archive,folder,tag)
                 self.events.put(("status","Verified download. Applying the update…"))
-                process=subprocess.run(["/bin/bash",str(source/"install.sh"),"--update","--no-open"],cwd=source,
-                                       stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=900)
-                if process.returncode:
-                    raise RuntimeError("Installer stopped. Quit Grade Delivery and use the downloaded release's install.sh if needed.")
+                apply_installer(source)
                 if installed_version()!=tag.removeprefix("v"):
                     raise RuntimeError("Installed version could not be verified")
             return ("installed",tag)
