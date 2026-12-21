@@ -23,7 +23,7 @@ if ! mkdir "$lock" 2>/dev/null; then echo "Another installer is running (or a pr
 stage=""
 cleanup() { if [[ -n "$stage" ]]; then rm -rf "$stage"; fi; rmdir "$lock" 2>/dev/null || true; }
 trap cleanup EXIT
-version="0.4.0"
+version="0.5.0"
 if [[ -e "$app" ]]; then
   bundle_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")
   if [[ "$bundle_id" != org.grade-delivery.desktop ]]; then echo "Unexpected application at target path."; exit 1; fi
@@ -47,7 +47,9 @@ try:
     for line in Path(sys.argv[1]).read_text().splitlines():
         if line.strip() and not line.startswith("#"):
             r=Requirement(line)
-            assert r.specifier.contains(md.version(r.name))
+            if r.marker is None or r.marker.evaluate():
+                assert r.specifier.contains(md.version(r.name))
+    import AppKit
     with sync_playwright() as p:
         assert Path(p.chromium.executable_path).is_file()
 except Exception:
@@ -99,7 +101,7 @@ LAUNCH
 <key>CFBundleDisplayName</key><string>$name</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>12</string>
+<key>CFBundleVersion</key><string>13</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

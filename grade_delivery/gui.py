@@ -1,10 +1,11 @@
-"""Small native Tk desktop front end; operations remain on demand."""
+"""Native desktop front end for manual and optional local scheduled checks."""
 from __future__ import annotations
 import os, sys, subprocess, threading, queue, fcntl
 import tkinter as tk
 from tkinter import ttk, simpledialog, messagebox
 from . import __version__
 from .config import DEFAULT_HOME, private_directory, load_settings, keychain_get
+from .scheduling import CheckSchedule, SchedulePreferences, load_preferences, save_preferences
 
 class Cancelled(Exception): pass
 
@@ -13,6 +14,15 @@ class App:
         self.root=root
         self.busy=False
         self.events=queue.Queue()
+        self.menu_bar=None
+        self.active_command=None
+        self.schedule_error=False
+        try:
+            preferences=load_preferences(DEFAULT_HOME)
+        except (OSError, ValueError, TypeError):
+            preferences=SchedulePreferences()
+            self.schedule_error=True
+        self.schedule=CheckSchedule(preferences)
         root.title("Grade Delivery")
         root.geometry("1000x680")
         root.minsize(820,570)
@@ -49,7 +59,7 @@ class App:
         tk.Label(nav,text="Your private grade inbox.",font=("Helvetica Neue",11),bg=p["sidebar"],fg="#B6CDC0").pack(anchor="w",padx=23,pady=(5,30))
         tk.Label(nav,text="WORKSPACE",font=("Helvetica Neue",10,"bold"),bg=p["sidebar"],fg="#A4BFAF").pack(anchor="w",padx=23,pady=(0,6))
         self.buttons=[]
-        for title,callback in [("Overview",self.overview),("Grade history",self.history),("Email review",self.review),("Configuration",self.settings),("DPDash integration",self.dpdash),("Software updates",self.open_updater)]:
+        for title,callback in [("Overview",self.overview),("Grade history",self.history),("Email review",self.review),("Configuration",self.settings),("Scheduled checks",self.schedule_settings),("DPDash integration",self.dpdash),("Software updates",self.open_updater)]:
             b=ttk.Button(nav,text=title,command=callback,style="Nav.GD.TButton")
             b.pack(fill="x",padx=10,pady=2);self.buttons.append(b)
         tk.Label(nav,text="PRIVATE BY DESIGN",font=("Helvetica Neue",10,"bold"),bg=p["sidebar"],fg="#B6CDC0").pack(side="bottom",anchor="w",padx=23,pady=(0,23))
@@ -63,7 +73,7 @@ class App:
         tk.Label(body,textvariable=self.state,font=("Helvetica Neue",12),bg=p["bg"],fg=p["muted"],anchor="w",wraplength=550,justify="left").pack(fill="x",pady=(0,20))
         hero=tk.Frame(body,bg=p["paper"],highlightbackground=p["line"],highlightthickness=1,padx=19,pady=17);hero.pack(fill="x",pady=(0,15))
         tk.Label(hero,text="Check for new grades",font=("Helvetica Neue",17,"bold"),bg=p["paper"],fg=p["ink"]).pack(anchor="w")
-        tk.Label(hero,text="One check, only when you choose. Updates go to your inbox and DPDash if connected.",font=("Helvetica Neue",11),bg=p["paper"],fg=p["muted"],wraplength=520,justify="left").pack(anchor="w",pady=(5,13))
+        tk.Label(hero,text="Check now or enable local scheduled checks. Updates go to your inbox and DPDash if connected.",font=("Helvetica Neue",11),bg=p["paper"],fg=p["muted"],wraplength=520,justify="left").pack(anchor="w",pady=(5,13))
         bar=tk.Frame(hero,bg=p["paper"]);bar.pack(fill="x")
         for title,command,sty in [("Check grades","check","Primary.GD.TButton"),("Send test email","test-email","GD.TButton")]:
             b=ttk.Button(bar,text=title,command=lambda cmd=command:self.run(cmd),style=sty)
@@ -84,10 +94,71 @@ class App:
         scroll=ttk.Scrollbar(pane,command=self.output.yview)
         self.output.configure(yscrollcommand=scroll.set)
         self.output.pack(side="left",fill="both",expand=True);scroll.pack(side="right",fill="y")
-        tk.Label(body,text="Local storage  •  No background checks  •  Your own email provider",font=("Helvetica Neue",10),bg=p["bg"],fg=p["muted"]).pack(anchor="w",pady=(12,0))
+        self.schedule_status=tk.StringVar()
+        tk.Label(body,textvariable=self.schedule_status,font=("Helvetica Neue",10),bg=p["bg"],fg=p["muted"],wraplength=530,justify="left").pack(anchor="w",pady=(12,0))
         self.refresh()
         self.overview()
         root.after(100,self.poll)
+        self.schedule_tick()
+    def install_menu_bar(self):
+        from .menu_bar import MenuBar
+        try:
+            self.menu_bar=MenuBar(self)
+            self.root.createcommand("::tk::mac::ReopenApplication", self.show_window)
+            self.update_menu()
+        except Exception:
+            # The desktop and CLI still work if the optional native surface cannot load.
+            if self.menu_bar:
+                self.menu_bar.close()
+                self.menu_bar=None
+            self.append("Menu bar unavailable. Reinstall using the current installer to repair dependencies.\n")
+
+    def update_menu(self):
+        if self.menu_bar:
+            self.menu_bar.update(busy=self.busy, form_open=self.form_page is not None,
+                                 status="Checking grades…" if self.active_command=="check" else
+                                 "Working…" if self.busy else "Ready")
+
+    def show_window(self):
+        self.root.deiconify()
+        self.root.lift()
+        if self.menu_bar:
+            self.menu_bar.activate()
+
+    def hide_window(self):
+        if self.menu_bar and not self.busy:
+            self.root.withdraw()
+
+    def menu_check(self):
+        self.show_window()
+        # Never discard an open settings form (including unsaved secrets).
+        if not self.busy and self.form_page is None:
+            self.run("check")
+
+    def schedule_settings(self):
+        from .settings_ui import SchedulePage
+        self.show_form(SchedulePage)
+
+    def save_schedule(self, preferences):
+        save_preferences(DEFAULT_HOME, preferences)
+        self.schedule.configure(preferences)
+        self.schedule_error=False
+        self.update_schedule_status()
+
+    def update_schedule_status(self):
+        self.schedule_status.set("Scheduled checks off • invalid saved preferences; reopen Scheduled checks"
+                                 if self.schedule_error else self.schedule.summary())
+
+    def schedule_tick(self):
+        # Defer while a form or check is active; never interrupt an unsaved form.
+        if self.schedule.due() and not self.busy and self.form_page is None:
+            if (DEFAULT_HOME/"settings.json").is_file():
+                self.run("check", scheduled=True)
+            else:
+                self.schedule.finished(False)
+        self.update_schedule_status()
+        self.root.after(1000,self.schedule_tick)
+
     def open_updater(self):
         from pathlib import Path
         path=Path.home()/"Applications"/"Update Grade Delivery.app"
@@ -101,6 +172,7 @@ class App:
             self.form_page=None
         if not self.body.winfo_manager():
             self.body.pack(side="left",fill="both",expand=True)
+        self.update_menu()
 
     def show_form(self, page):
         if self.busy:return
@@ -109,6 +181,7 @@ class App:
         self.body.pack_forget()
         self.form_page=page(self.shell,self,DEFAULT_HOME)
         self.form_page.pack(side="left",fill="both",expand=True)
+        self.update_menu()
 
     def overview(self):
         if self.busy:return
@@ -141,21 +214,39 @@ class App:
         else:
             self.progress.stop();self.progress.pack_forget();self.activity.set("Ready")
         for button in self.buttons: button.configure(state="disabled" if busy else "normal")
+        self.update_menu()
     def close(self):
         if self.busy:
+            self.show_window()
             messagebox.showinfo("Operation running","Finish the current operation before closing Grade Delivery.",parent=self.root)
-        else:self.root.destroy()
-    def run(self,command):
+        else:
+            if self.menu_bar:
+                self.menu_bar.close()
+            self.root.destroy()
+    def run(self,command, *, scheduled=False):
         if self.busy:return
         if not (DEFAULT_HOME/"settings.json").exists():
-            self.settings()
+            if scheduled:
+                self.schedule.finished(False)
+            else:
+                self.settings()
             return
+        if scheduled and (command!="check" or not self.schedule.due() or self.form_page is not None):
+            return
+        self.active_command=command
+        if command=="check":
+            self.schedule.started()
         self.show_workspace()
         self.heading.set("Overview");self.section.set("Check results" if command=="check" else "Email test");self.clear()
-        self.set_busy(True);self.append("\n"+("Checking grades…" if command=="check" else "Sending fictional test email…")+"\n")
+        self.set_busy(True)
+        self.update_schedule_status()
+        self.append("\n"+("Scheduled check…" if scheduled else "Checking grades…" if command=="check" else "Sending fictional test email…")+"\n")
         def worker():
             try:
-                p=subprocess.Popen([sys.executable,"-u","-m","grade_delivery",command],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,stdin=subprocess.DEVNULL)
+                args=[sys.executable,"-u","-m","grade_delivery"]
+                if scheduled:args.append("--scheduled")
+                args.append(command)
+                p=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,stdin=subprocess.DEVNULL)
                 with p.stdout:
                     for line in p.stdout:self.events.put(("line",line))
                 self.events.put(("done",p.wait()))
@@ -167,12 +258,21 @@ class App:
             while True:
                 kind,value=self.events.get_nowait()
                 if kind=="line":self.append(value)
-                else:self.append("\n"+("Finished." if value==0 else "Stopped. Review the message above.")+"\n");self.set_busy(False)
+                else:
+                    self.append("\n"+("Finished." if value==0 else "Stopped. Review the message above.")+"\n")
+                    if self.active_command=="check":
+                        self.schedule.finished(value==0)
+                        self.update_schedule_status()
+                        if self.schedule.paused:
+                            self.append("Scheduled checks paused. Complete a manual check or save the schedule again to resume.\n")
+                    self.active_command=None
+                    self.set_busy(False)
         except queue.Empty:pass
         self.root.after(100,self.poll)
     def locked(self,action):
         if self.busy:return
         os.umask(0o077)
+        self.set_busy(True)
         try:
             home=private_directory(DEFAULT_HOME)
             with (home/"run.lock").open("a") as lock:
@@ -181,6 +281,7 @@ class App:
         except Cancelled:self.append("Cancelled.\n")
         except BlockingIOError:messagebox.showwarning("Busy","Another Grade Delivery operation is running.",parent=self.root)
         except Exception as e:messagebox.showerror("Operation stopped",type(e).__name__+": check configuration, Keychain and local data permissions.",parent=self.root)
+        finally:self.set_busy(False)
     def settings(self):
         from .settings_ui import EmailPage
         self.show_form(EmailPage)
@@ -204,7 +305,7 @@ class App:
                 if mid not in {x[0] for x in items}:raise ValueError("Unknown ID")
                 decision=simpledialog.askstring("Review delivery","Type DELIVERED or CONFIRMED-NOT-DELIVERED",parent=self.root)
                 if decision not in ("DELIVERED","CONFIRMED-NOT-DELIVERED"):return
-                store.resolve(mid,decision=="DELIVERED");self.append("Review saved. Any approved retry occurs on a later manual check.\n")
+                store.resolve(mid,decision=="DELIVERED");self.append("Review saved. Any approved retry occurs on a later check.\n")
         self.locked(action)
     def history(self):
         if self.busy:return
@@ -234,6 +335,7 @@ def main():
     root = tk.Tk(className=APPLICATION_NAME)
     app = App(root)
     install_application_menu(root, app.close, "Grade Delivery")
+    app.install_menu_bar()
     root.mainloop()
 
 if __name__=="__main__":main()

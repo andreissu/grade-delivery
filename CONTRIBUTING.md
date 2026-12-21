@@ -11,6 +11,8 @@ Thank you for helping improve a privacy-focused local tool.
 
 Use fictional fixtures and mock transports. Do not include real student names, school domains, credentials, personal mailboxes, authentication state or grade records. Do not test against accounts you are not authorised to access. Changes must preserve the identity checks, normal interactive authentication, TLS certificate validation, rate-limit cooldown, transactional snapshot and uncertain-delivery safeguards.
 
-For layout differences, describe the format using a minimal synthetic example. Features requiring central student data storage, shared passwords, background collection or bypassing authentication are outside this project's current scope.
+For layout differences, describe the format using a minimal synthetic example. Features requiring central student data storage, shared passwords, hosted or persistent background collection, academic dashboards or bypassing authentication are outside this project's current scope.
+
+Keep the optional local schedule opt-in, manual checks available, and the native menu bar minimal. See [ROADMAP.md](ROADMAP.md).
 
 Please keep the macOS quick start simple and update documentation when configuration or command-line options change.

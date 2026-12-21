@@ -381,7 +381,7 @@ def is_login_page(url: str, school: str) -> bool:
 
 
 def fetch(settings: Settings, profile: Path, *, backfill_dates=False, known_dates=None,
-          historical_ids=(), recovered_dates=None):
+          historical_ids=(), recovered_dates=None, interactive=True):
     # Keep one consistent browser mode and profile across checks.
     # Headless session reuse is not reliable on all school deployments.
     profile = private_directory(profile)
@@ -400,6 +400,8 @@ def fetch(settings: Settings, profile: Path, *, backfill_dates=False, known_date
                                  wait_until="domcontentloaded", timeout=45000)
             check_response(response)
             if is_login_page(page.url, settings.school):
+                if not interactive:
+                    raise Expired("Sign-in required; run a manual check to reconnect")
                 print("Sign in normally in the browser. The check will continue once you return to your school.", flush=True)
                 page.wait_for_url(settings.school + "/student/**", timeout=300000)
             check_page(page, settings)
