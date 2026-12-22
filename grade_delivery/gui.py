@@ -330,13 +330,56 @@ class App:
 
 def main():
     if sys.platform!="darwin":raise SystemExit("macOS required.")
+    if sys.argv[1:] == ["--diagnose-menu-bar"]:
+        return diagnose_menu_bar()
     from .macos_name import APPLICATION_NAME, set_application_name, install_application_menu
     set_application_name()
     root = tk.Tk(className=APPLICATION_NAME)
     app = App(root)
     install_application_menu(root, app.close, "Grade Delivery")
-    app.install_menu_bar()
+    # Register after Tk has mapped its initial native window.
+    root.after_idle(app.install_menu_bar)
     root.mainloop()
+
+def diagnose_menu_bar():
+    """Exercise the real GUI startup with fictional, isolated settings.
+
+    No collection, email, Keychain access or grade history is involved.
+    """
+    import json
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from AppKit import NSRunningApplication
+    from Foundation import NSBundle
+    from .macos_name import APPLICATION_NAME, set_application_name, install_application_menu
+    global DEFAULT_HOME
+    previous_home = DEFAULT_HOME
+    with TemporaryDirectory() as temp:
+        DEFAULT_HOME = Path(temp)
+        try:
+            set_application_name()
+            root = tk.Tk(className=APPLICATION_NAME)
+            app = App(root)
+            install_application_menu(root, app.close, "Grade Delivery")
+            root.after_idle(app.install_menu_bar)
+
+            def report():
+                menu = app.menu_bar
+                window = menu.item.button().window() if menu else None
+                result = {
+                    "bundle": NSBundle.mainBundle().bundleIdentifier(),
+                    "running_bundle": NSRunningApplication.currentApplication().bundleIdentifier(),
+                    "item_created": menu is not None,
+                    "item_visible": bool(menu and menu.item.isVisible()),
+                    "button_window": window is not None,
+                }
+                print(json.dumps(result), flush=True)
+                app.close()
+
+            root.after(1600, report)
+            root.mainloop()
+        finally:
+            DEFAULT_HOME = previous_home
 
 if __name__=="__main__":main()
 

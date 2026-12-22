@@ -24,14 +24,15 @@ updater="$HOME/Applications/Update Grade Delivery.app"
 umask 077
 mkdir -p "$runtime" "$HOME/Applications" "$support/backups"
 if [[ "$update_only" == 1 && ! -d "$app" ]]; then fail not-installed "Grade Delivery is not installed."; fi
-if /usr/bin/pgrep -f '[g]rade_delivery[.]gui' >/dev/null; then fail running "Quit Grade Delivery before updating."; fi
+running() { /usr/bin/pgrep -f '[g]rade_delivery[.]gui|[G]rade Delivery[.]app/Contents/MacOS/GradeDelivery' >/dev/null; }
+if running; then fail running "Quit Grade Delivery before updating."; fi
 # Prevent two installers from modifying the application at the same time.
 lock="$support/install.lock"
 if ! mkdir "$lock" 2>/dev/null; then fail locked "Another installer is running (or a previous one was interrupted)."; fi
 stage=""
 cleanup() { if [[ -n "$stage" ]]; then rm -rf "$stage"; fi; rmdir "$lock" 2>/dev/null || true; }
 trap cleanup EXIT
-version="0.5.1"
+version="0.5.2"
 if [[ -e "$app" ]]; then
   bundle_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")
   if [[ "$bundle_id" != org.grade-delivery.desktop ]]; then fail bundle "Unexpected application at target path."; fi
@@ -106,6 +107,15 @@ fi
 phase="bundles"
 stage="$(mktemp -d "$HOME/Applications/.grade-delivery.XXXXXX")"
 "$active" tools/make_icons.py "$stage/icons"
+# Production ZIP supplies both native binaries. Source builds require clang.
+arch="$("$active" tools/native_launcher.py --architecture)"
+native="tools/native/GradeDelivery-$arch"
+if [[ ! -f "$native" ]]; then
+  echo "Building the native desktop launcher from source (requires Xcode Command Line Tools)."
+  "$active" tools/native_launcher.py "$stage/native"
+  native="$stage/native/GradeDelivery-$arch"
+fi
+library="$("$active" tools/native_launcher.py --runtime-library)"
 build_bundle() {
   local target="$1" name="$2" module="$3" ident="$4"
   mkdir -p "$target/Contents/MacOS" "$target/Contents/Resources"
@@ -121,6 +131,10 @@ build_bundle() {
 cd "$(dirname "$0")/../Resources" || exit 1
 exec "$(cat runtime-path)" -m "$(cat module)"
 LAUNCH
+  if [[ "$module" == grade_delivery.gui ]]; then
+    cp "$native" "$target/Contents/MacOS/GradeDelivery"
+    printf '%s\n' "$library" > "$target/Contents/Resources/runtime-library"
+  fi
   chmod 755 "$target/Contents/MacOS/GradeDelivery"
   cat > "$target/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -132,7 +146,7 @@ LAUNCH
 <key>CFBundleDisplayName</key><string>$name</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
-<key>CFBundleVersion</key><string>14</string>
+<key>CFBundleVersion</key><string>15</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
@@ -141,7 +155,9 @@ PLIST
 }
 build_bundle "$stage/main.app" "Grade Delivery" "grade_delivery.gui" "org.grade-delivery.desktop"
 build_bundle "$stage/updater.app" "Update Grade Delivery" "grade_delivery.updater" "org.grade-delivery.updater"
-if /usr/bin/pgrep -f '[g]rade_delivery[.]gui' >/dev/null; then fail running "Quit Grade Delivery before updating."; fi
+phase="runtime-validation"
+"$stage/main.app/Contents/MacOS/GradeDelivery" --validate-runtime || fail runtime-validation "The native desktop launcher could not load the installed Python environment."
+if running; then fail running "Quit Grade Delivery before updating."; fi
 phase="replacement"
 backupdir="$(mktemp -d "$support/backups/version-XXXXXX")"
 if [[ -e "$updater" ]]; then

@@ -24,11 +24,14 @@ class MenuTests(unittest.TestCase):
                  patch("tkinter.Tk") as tk, patch.object(module, model) as app, \
                  patch.object(macos_name, "set_application_name") as rename, \
                  patch.object(macos_name, "install_application_menu") as menu:
-                module.main()
+                with patch.object(sys, "argv", ["grade_delivery"]):
+                    module.main()
                 rename.assert_called_once_with()
                 tk.assert_called_once_with(className=macos_name.APPLICATION_NAME)
                 menu.assert_called_once_with(tk.return_value, app.return_value.close, product)
                 tk.return_value.mainloop.assert_called_once()
+                if module is gui:
+                    tk.return_value.after_idle.assert_called_once_with(app.return_value.install_menu_bar)
 
     @unittest.skipUnless(sys.platform == "darwin", "Requires Aqua Tk")
     def test_actual_aqua_menu(self):

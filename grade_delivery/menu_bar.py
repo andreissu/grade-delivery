@@ -7,7 +7,7 @@ Aqua Tk already drives the Cocoa event loop; callbacks enqueue work on Tk.
 
 class MenuBar:
     def __init__(self, app):
-        from AppKit import NSApplication, NSMenu, NSMenuItem, NSStatusBar, NSVariableStatusItemLength
+        from AppKit import NSApplication, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSVariableStatusItemLength
         from Foundation import NSObject
         import objc
 
@@ -32,8 +32,14 @@ class MenuBar:
         self.bar = NSStatusBar.systemStatusBar()
         self.item = self.bar.statusItemWithLength_(NSVariableStatusItemLength)
         try:
-            self.item.button().setTitle_("MB")
-            self.item.button().setToolTip_("Sisu's MB Collect")
+            button = self.item.button()
+            image = NSImage.imageWithSystemSymbolName_accessibilityDescription_("tray.and.arrow.down", "Grade Delivery")
+            if image is not None:
+                image.setTemplate_(True)
+                button.setImage_(image)
+            else:
+                button.setTitle_("MB")
+            button.setToolTip_("Sisu's MB Collect")
             self.menu = NSMenu.alloc().init()
             self.menu.setAutoenablesItems_(False)
             self.status = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("Ready", None, "")

@@ -174,7 +174,7 @@ class SchedulePage(FormPage):
         field.pack(fill="x", pady=(0, 8))
         limits = self.card("When checks run")
         for detail in (
-            "Grade Delivery must remain open on an awake Mac. Use the MB menu bar item to hide the window, check manually or quit.",
+            "Grade Delivery must remain open on an awake Mac. Use the Grade Delivery menu bar icon to hide the window, check manually or quit.",
             "There is no cloud service, login agent or wake-up task. Missed intervals are not replayed.",
             "If a check fails or sign-in is required, automatic checks pause for this session. Run a successful manual check or save the schedule again to resume.",
             "Only enable this if your school and ManageBac permit automated checks at the selected interval. The existing rate-limit cooldown still applies."
