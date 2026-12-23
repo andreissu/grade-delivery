@@ -14,6 +14,7 @@ class App:
         self.root=root
         self.busy=False
         self.events=queue.Queue()
+        self.menu_commands=queue.SimpleQueue()
         self.menu_bar=None
         self.active_command=None
         self.schedule_error=False
@@ -103,7 +104,7 @@ class App:
     def install_menu_bar(self):
         from .menu_bar import MenuBar
         try:
-            self.menu_bar=MenuBar(self)
+            self.menu_bar=MenuBar(self.menu_commands)
             self.root.createcommand("::tk::mac::ReopenApplication", self.show_window)
             self.update_menu()
         except Exception:
@@ -219,10 +220,13 @@ class App:
         if self.busy:
             self.show_window()
             messagebox.showinfo("Operation running","Finish the current operation before closing Grade Delivery.",parent=self.root)
+            return False
         else:
             if self.menu_bar:
                 self.menu_bar.close()
+                self.menu_bar=None
             self.root.destroy()
+            return True
     def run(self,command, *, scheduled=False):
         if self.busy:return
         if not (DEFAULT_HOME/"settings.json").exists():
@@ -268,7 +272,24 @@ class App:
                     self.active_command=None
                     self.set_busy(False)
         except queue.Empty:pass
-        self.root.after(100,self.poll)
+        # Drain native actions only from the ordinary Tk event loop.
+        if not self.poll_menu_commands():
+            self.root.after(100,self.poll)
+
+    def poll_menu_commands(self):
+        while True:
+            try:
+                action=self.menu_commands.get_nowait()
+            except queue.Empty:
+                return False
+            if action=="check":
+                self.menu_check()
+            elif action=="show":
+                self.show_window()
+            elif action=="hide":
+                self.hide_window()
+            elif action=="quit" and self.close():
+                return True
     def locked(self,action):
         if self.busy:return
         os.umask(0o077)
@@ -330,13 +351,98 @@ class App:
 
 def main():
     if sys.platform!="darwin":raise SystemExit("macOS required.")
+    if sys.argv[1:] == ["--diagnose-menu-bar"]:
+        return diagnose_menu_bar()
     from .macos_name import APPLICATION_NAME, set_application_name, install_application_menu
     set_application_name()
     root = tk.Tk(className=APPLICATION_NAME)
     app = App(root)
     install_application_menu(root, app.close, "Grade Delivery")
-    app.install_menu_bar()
+    # Register after Tk has mapped its initial native window.
+    root.after_idle(app.install_menu_bar)
     root.mainloop()
+
+def diagnose_menu_bar():
+    """Exercise the real GUI startup with fictional, isolated settings.
+
+    No collection, email, Keychain access or grade history is involved.
+    """
+    import json
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from AppKit import NSRunningApplication
+    from Foundation import NSBundle
+    from .macos_name import APPLICATION_NAME, set_application_name, install_application_menu
+    global DEFAULT_HOME
+    previous_home = DEFAULT_HOME
+    with TemporaryDirectory() as temp:
+        DEFAULT_HOME = Path(temp)
+        try:
+            set_application_name()
+            root = tk.Tk(className=APPLICATION_NAME)
+            app = App(root)
+            install_application_menu(root, app.close, "Grade Delivery")
+            root.after_idle(app.install_menu_bar)
+
+            # Replace only the grade collection entry point with a fictional
+            # recorder. Native Cocoa menu dispatch and real Tk window
+            # show/hide/quit behaviour are still exercised.
+            checks = []
+            app.run = lambda command: checks.append(command)
+            result = {"bundle": NSBundle.mainBundle().bundleIdentifier(),
+                      "running_bundle": NSRunningApplication.currentApplication().bundleIdentifier(),
+                      "item_created": False, "item_visible": False,
+                      "button_window": False, "hide": False, "show": False,
+                      "check": False, "quit": False}
+
+            def dispatch(item):
+                menu = app.menu_bar.menu
+                menu.performActionForItemAtIndex_(menu.indexOfItem_(item))
+
+            def test_hide():
+                menu = app.menu_bar
+                if menu is None:
+                    original_close()
+                    return
+                result.update(item_created=True, item_visible=bool(menu.item.isVisible()),
+                              button_window=menu.item.button().window() is not None)
+                dispatch(menu.hide)
+                root.after(350, test_show)
+
+            def test_show():
+                result["hide"] = root.state() == "withdrawn"
+                dispatch(app.menu_bar.show)
+                root.after(350, test_check)
+
+            def test_check():
+                result["show"] = root.state() == "normal"
+                dispatch(app.menu_bar.check)
+                root.after(350, test_quit)
+
+            def test_quit():
+                result["check"] = checks == ["check"]
+                dispatch(app.menu_bar.quit)
+                # If the native Quit action fails, terminate with a failed test.
+                root.after(1500, fallback_quit)
+
+            # A normal Tk-side close triggered by the queued native Quit must
+            # be distinguishable from the diagnostic timeout fallback.
+            original_close = app.close
+
+            def observe_close():
+                result["quit"] = True
+                return original_close()
+
+            app.close = observe_close
+            # The fallback calls the original close, not the observed action.
+            def fallback_quit():
+                original_close()
+
+            root.after(1600, test_hide)
+            root.mainloop()
+            print(json.dumps(result), flush=True)
+        finally:
+            DEFAULT_HOME = previous_home
 
 if __name__=="__main__":main()
 

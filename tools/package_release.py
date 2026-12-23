@@ -2,6 +2,7 @@
 import ast, shutil, tempfile, zipfile, stat
 from pathlib import Path
 from tools.make_icons import build
+from tools.native_launcher import build as build_native
 ROOT=Path(__file__).resolve().parents[1]
 def main():
     version=next(n.value.value for n in ast.parse((ROOT/"grade_delivery/__init__.py").read_text()).body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="__version__" for t in n.targets))
@@ -12,6 +13,7 @@ def main():
             shutil.copy2(ROOT/filename,base/filename)
         shutil.copytree(ROOT/"grade_delivery",base/"grade_delivery",ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
         shutil.copytree(ROOT/"tools",base/"tools",ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
+        build_native(base/"tools"/"native")
         app=base/"Install Grade Delivery.app"/"Contents"
         resources=app/"Resources";macos=app/"MacOS"
         resources.mkdir(parents=True);macos.mkdir()

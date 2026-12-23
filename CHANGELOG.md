@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.2 — macOS menu bar registration
+
+- Use a native desktop launcher which loads the existing Python runtime in the original Finder-registered process, rather than replacing that process with Python.
+- Ship prebuilt Intel and Apple Silicon launchers; validate the real runtime before replacing an installed bundle. Preserve the existing Python environment, Keychain and private data.
+- Use a compact native inbox icon with MB text fallback, and register it after Tk startup. Add an isolated Finder launch diagnostic.
+- Keep Cocoa menu actions free of Tcl/Tk calls; process them on the normal Tk event loop to avoid native menu-tracking reentrancy. Exercise every menu command in the installed app diagnostic without touching user data.
+
 ## 0.5.1 — Updater compatibility hotfix
 
 - Prefer the existing installed Python interpreter when upgrading introduces new dependencies (including the menu bar Cocoa bridge); create a separate validated runtime without modifying the old environment.

@@ -17,3 +17,23 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install -r requirements.txt
       - run: python -m unittest discover -s tests -v
+  macos-desktop:
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - name: Install release ZIP and verify Finder registration
+        run: |
+          python -m tools.package_release
+          export GRADE_INSTALL_PYTHON="$(command -v python)"
+          export HOME="$(mktemp -d)"
+          export PLAYWRIGHT_BROWSERS_PATH="$HOME/browsers"
+          extracted="$(mktemp -d)"
+          unzip -q dist/Grade-Delivery-*-macOS.zip -d "$extracted"
+          (cd "$extracted/grade-delivery" && bash install.sh --no-open)
+          python -m tools.verify_menu_bar "$HOME/Applications/Grade Delivery.app"

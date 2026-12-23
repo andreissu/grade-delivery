@@ -32,7 +32,9 @@ jobs:
           export GRADE_INSTALL_PYTHON="$(command -v python)"
           export HOME="$(mktemp -d)"
           export PLAYWRIGHT_BROWSERS_PATH="$HOME/browsers"
-          bash install.sh --no-open
+          extracted="$(mktemp -d)"
+          unzip -q dist/Grade-Delivery-*-macOS.zip -d "$extracted"
+          (cd "$extracted/grade-delivery" && bash install.sh --no-open)
           for app in "Grade Delivery" "Update Grade Delivery"; do
             test -x "$HOME/Applications/$app.app/Contents/MacOS/GradeDelivery"
             test -s "$HOME/Applications/$app.app/Contents/Resources/AppIcon.icns"
@@ -42,8 +44,9 @@ jobs:
           done
           mkdir -p "$HOME/.grade-delivery"
           printf 'fictional sentinel\n' > "$HOME/.grade-delivery/installation-test"
-          bash install.sh --update --no-open
+          (cd "$extracted/grade-delivery" && bash install.sh --update --no-open)
           grep -qx 'fictional sentinel' "$HOME/.grade-delivery/installation-test"
+          python -m tools.verify_menu_bar "$HOME/Applications/Grade Delivery.app"
           GRADE_REQUIRE_BROWSER_TEST=1 python -m unittest discover -s tests -p test_calendar_browser.py -v
       - name: Verify legacy updater dependency migration (v0.4.0)
         run: |

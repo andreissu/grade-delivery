@@ -6,7 +6,7 @@ Grade Delivery is a private, local-first macOS utility for students who are auth
 
 No required cloud account. No subscription. No developer-controlled grade database. Manual checks are the default; optional local scheduling runs only while the desktop app is open. DPDash is optional and remains the separate academic dashboard. See the [product roadmap](ROADMAP.md).
 
-> **Early release (v0.5.1):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
+> **Early release (v0.5.2):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
 
 ### Desktop settings
 
@@ -18,7 +18,7 @@ The **DPDash integration** page separates API-key verification from enabling gra
 
 | Feature | Behaviour |
 | --- | --- |
-| Manual grade checks | Check from the desktop, the MB menu bar item, or a Finder launcher. |
+| Manual grade checks | Check from the desktop, the Grade Delivery menu bar icon, or a Finder launcher. |
 | Optional scheduled checks | Choose an interval; run on your Mac only while the desktop app is open. Off by default. |
 | Change detection | New grades, revised marks, visible comments and confirmed removals. |
 | DPDash integration | Optional, personal API key; backfills missing grades and sends new grades during checks. |
@@ -47,7 +47,7 @@ Updates preserve `~/.grade-delivery/settings.json`, the browser profile, databas
 
 ## Menu bar and optional scheduled checks
 
-Open Grade Delivery normally. The **MB** item in the macOS menu bar offers **Check grades now**, **Open Grade Delivery**, **Hide window**, and **Quit Grade Delivery**. A manual check opens the desktop results and uses the existing login flow. The menu shows only generic activity status, not marks, feedback or account details. Hide the window using the menu item to keep the app running; the ordinary Close button or Quit exits the app and stops all scheduled checks. If the menu is unavailable, the desktop Check grades button still works.
+Open Grade Delivery normally. The **Grade Delivery** inbox icon (or **MB** text on older systems) in the macOS menu bar offers **Check grades now**, **Open Grade Delivery**, **Hide window**, and **Quit Grade Delivery**. A manual check opens the desktop results and uses the existing login flow. The menu shows only generic activity status, not marks, feedback or account details. Hide the window using the menu item to keep the app running; the ordinary Close button or Quit exits the app and stops all scheduled checks. If the menu is unavailable, the desktop Check grades button still works. On macOS Tahoe, check System Settings → Menu Bar → Allow in the Menu Bar for Grade Delivery. Version 0.5.2 uses a native Finder entry point instead of replacing the app process with Python, to address macOS status-item registration problems. Menu commands are queued for the normal desktop event loop instead of invoking Tk from Cocoa menu callbacks.
 
 To opt in to scheduling:
 
@@ -80,7 +80,7 @@ Version 0.2.3 installs a separate **Update Grade Delivery.app** in your home App
 
 Compatible Python and Chromium installations are reused. If dependencies are incompatible or missing, the installer prefers the Python interpreter recorded in the existing app and creates a separate runtime so the previous app retains its original environment. This includes upgrades from releases before the menu bar dependency was introduced. The main and updater app bundles are staged and the previous bundles retained in `~/Library/Application Support/Grade Delivery/backups/`. Your private data directory and Keychain are never migrated or deleted by the updater. No scheduled updater, login, git clone or token is required. GitHub may impose public API rate limits. If an update is interrupted or fails, quit Grade Delivery completely (including any hidden menu bar window), and try again. The updater reports a safe installation stage without exposing command output. If it still fails, open the official release ZIP's graphical installer and review its output instead; do not disable macOS security controls. A stale installer lock may need removal only after verifying no installer process is active.
 
-**Maintainers:** run the **Build macOS release** workflow on main, with Publish selected to create a prerelease after automated checks. The workflow builds the canonical asset using `python -m tools.package_release`; plain `git archive` is no longer sufficient for public installation because it omits the generated installer bundle. Alternatively build locally with the same packaging command and upload the resulting ZIP under its exact generated name. The package version and installer bundle version must match the release tag. The updater requires GitHub's asset SHA-256 digest. Never include a local working directory or private data.
+**Maintainers:** run the **Build macOS release** workflow on main, with Publish selected to create a prerelease after automated checks. The workflow builds the canonical asset using `python -m tools.package_release`; plain `git archive` is no longer sufficient for public installation because it omits the generated installer bundle and prebuilt native desktop launchers. Building from source requires the macOS Xcode Command Line Tools; official ZIPs include both architectures and require no compiler on the user’s Mac. Alternatively build locally with the same packaging command and upload the resulting ZIP under its exact generated name. The package version and installer bundle version must match the release tag. The updater requires GitHub's asset SHA-256 digest. Never include a local working directory or private data.
 
 ## Quick start (legacy CLI launchers)
 
