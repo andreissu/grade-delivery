@@ -26,6 +26,8 @@ def verify(bundle):
         assert result["item_created"], result
         assert result["item_visible"], result
         assert result["button_window"], result
+        for action in ("hide", "show", "check", "quit"):
+            assert result[action], (action, result)
 
 
 if __name__ == "__main__":

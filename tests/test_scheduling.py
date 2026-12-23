@@ -1,5 +1,6 @@
 """Offline tests for schedule persistence, timing, and UI dispatch."""
 import json
+import queue
 from pathlib import Path
 import sys
 import tempfile
@@ -114,6 +115,26 @@ class ScheduleTests(unittest.TestCase):
         app.menu_check()
         app.run.assert_called_once_with("check")
 
+    def test_native_commands_are_drained_by_tk_poll_and_quit_stops_dispatch(self):
+        from grade_delivery.gui import App
+        app = App.__new__(App)
+        app.menu_commands = queue.SimpleQueue()
+        app.menu_check = Mock()
+        app.show_window = Mock()
+        app.hide_window = Mock()
+        app.close = Mock(side_effect=[False, True])
+        for action in ("hide", "show", "check", "quit"):
+            app.menu_commands.put(action)
+        self.assertFalse(app.poll_menu_commands())
+        app.hide_window.assert_called_once_with()
+        app.show_window.assert_called_once_with()
+        app.menu_check.assert_called_once_with()
+        app.close.assert_called_once_with()
+        app.menu_commands.put("quit")
+        app.menu_commands.put("check")
+        self.assertTrue(app.poll_menu_commands())
+        self.assertEqual(app.menu_commands.get_nowait(), "check")
+
     @unittest.skipUnless(sys.platform == "darwin", "Requires native Cocoa and Aqua Tk")
     def test_native_status_item(self):
         import tkinter as tk
@@ -121,8 +142,8 @@ class ScheduleTests(unittest.TestCase):
         root = tk.Tk()
         menu = None
         try:
-            app = Mock(root=root)
-            menu = MenuBar(app)
+            commands = queue.SimpleQueue()
+            menu = MenuBar(commands)
             root.update()
             self.assertTrue(menu.item.button().image() is not None or menu.item.button().title() == "MB")
             self.assertTrue(menu.item.isVisible())
@@ -132,9 +153,12 @@ class ScheduleTests(unittest.TestCase):
             self.assertFalse(menu.check.isEnabled())
             menu.update(busy=False, form_open=False, status="Ready")
             self.assertTrue(menu.check.isEnabled())
-            menu.target.checkGrades_(None)
-            root.update()
-            app.menu_check.assert_called_once()
+            for item, action in ((menu.check, "check"), (menu.show, "show"),
+                                 (menu.hide, "hide"), (menu.quit, "quit")):
+                menu.menu.performActionForItemAtIndex_(menu.menu.indexOfItem_(item))
+                self.assertEqual(commands.get_nowait(), action)
+            with self.assertRaises(queue.Empty):
+                commands.get_nowait()
         finally:
             if menu:
                 menu.close()
