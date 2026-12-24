@@ -6,13 +6,13 @@ Grade Delivery is a private, local-first macOS utility for students who are auth
 
 No required cloud account. No subscription. No developer-controlled grade database. Manual checks are the default; optional local scheduling runs only while the desktop app is open. DPDash is optional and remains the separate academic dashboard. See the [product roadmap](ROADMAP.md).
 
-> **Early release (v0.5.2):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
+> **Early release (v0.6.0):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
 
 ### Desktop settings
 
 Open **Configuration** for the student account and email form. Choose Gmail (Google App Password) or Custom SMTP, enter the delivery details, then select **Save changes**. Blank passwords retain existing credentials when the mailbox login is unchanged. **Send test email** sends one fictional message to your saved recipient after changes are saved. Existing school/account identity remains locked to protect local history.
 
-The **DPDash integration** page separates API-key verification from enabling grade sync. It also includes a saved connection status, refreshable subject dropdowns, and a disconnect control. Verification and mapping do not upload grades; the next successful check performs sync.
+The **DPDash integration** page separates API-key verification from enabling grade sync, with a separate opt-in for upcoming assignments. It also includes a saved connection status, refreshable subject dropdowns, and a disconnect control. Verification and mapping do not upload grades; the next successful check performs sync.
 
 ## What you get
 
@@ -21,7 +21,7 @@ The **DPDash integration** page separates API-key verification from enabling gra
 | Manual grade checks | Check from the desktop, the Grade Delivery menu bar icon, or a Finder launcher. |
 | Optional scheduled checks | Choose an interval; run on your Mac only while the desktop app is open. Off by default. |
 | Change detection | New grades, revised marks, visible comments and confirmed removals. |
-| DPDash integration | Optional, personal API key; backfills missing grades and sends new grades during checks. |
+| DPDash integration | Optional, personal API key; backfills missing grades and sends new grades during checks; optionally adds upcoming assignments. |
 | Personal email delivery | Use your own authorised SMTP mailbox and recipient. |
 | Private records | Encrypted grade and notification payloads in local SQLite; metadata remains visible. |
 | Dedicated browser | Sign in normally; session data stays on your Mac. |
@@ -72,7 +72,16 @@ The integration reads your DPDash gradebook to avoid reimporting existing entrie
 
 If connecting returns HTTP 403, update to v0.3.1 or later: the client identifies itself as Grade Delivery instead of the default Python client, which Cloudflare may reject. If the error says insufficient scope, enable all three required permissions.
 
-The API is create-only: edited grades, removals, and changes to dates of already imported grades must be handled in DPDash itself. Interrupted imports can safely be retried on the next check. API errors do not undo local storage or email delivery. No grade feedback or credentials are sent to DPDash. Disable the integration from the DPDash integration page; revoke its key in DPDash Settings if you no longer use it. See [API documentation](https://dpdash.andreisisu.com/developers/).
+Grade Delivery is create-only: although the updated API supports edits and deletions, edited grades, removals and changed dates of already imported grades must be handled in DPDash itself. Interrupted imports can safely be retried on the next check. API errors do not undo local storage or email delivery. No grade feedback or credentials are sent to DPDash. Disable the integration from the DPDash integration page; revoke its key in DPDash Settings if you no longer use it. See [API documentation](https://dpdash.andreisisu.com/developers/).
+
+### Upcoming assignments (optional)
+
+1. Keep the existing grade integration connected. In DPDash **Settings → API & Integrations**, enable `assignments:read` and `assignments:write` on the same personal key, in addition to the existing grade permissions. An existing grade-only key continues to work without these permissions.
+2. In Grade Delivery, open **DPDash integration → Upcoming assignments → Enable assignment sync** and confirm. This checks the saved key and account without uploading anything. Reconnecting with a key or disconnecting resets assignment sync to off.
+3. Run **Check grades** (or allow an already opted-in scheduled check). The app considers only tasks from the current ManageBac Upcoming view, not stale local history, and imports ungraded tasks with a supported pending/unassessed status, a verified current due date (today or later) and an unambiguous DPDash subject. Submitted, graded, overdue and unknown-status tasks are not imported. An unassessed task may already have been completed without a visible submission marker; review its status in DPDash.
+4. Open DPDash → **Assignments** to apply and review accepted changes. API writes are queued; acceptance is not confirmation that the dashboard has applied them. The app reports accepted, existing/deleted-by-user, skipped and unsupported-status counts. Use the same subject mappings as for grades.
+
+Assignment sync sends only title, subject, due date, a supported task type if identified, source and stable external ID. DPDash defaults to homework when no type is known; review type, priority, estimated effort and completion in DPDash. Manual matches and earlier imports are not duplicated, and deleted imports are not recreated. Changed deadlines or conflicting matches are flagged for manual review; the app never edits or deletes existing assignments or automatically marks them complete. Disabling assignment sync does not remove any data already in DPDash. Review the [DPDash privacy policy and security limitations](https://dpdash.andreisisu.com/privacy.html) before enabling. No study periods or planner permissions are used yet.
 
 ## Updating without Git or a GitHub account
 
@@ -153,7 +162,7 @@ The default local data directory is `~/.grade-delivery/`:
 - `schedule.json`: optional scheduling preference and interval, with private file permissions, no grade data.
 - `run.lock`: prevents overlapping operations on the same data directory.
 
-The Fernet encryption key and SMTP password are stored in macOS Keychain under the service **Grade Delivery**. Keep the computer, profile and account private, enable FileVault, and store any backups securely. Email providers and recipients can read the email contents. Grade Delivery does not implement end-to-end email encryption. It has no telemetry, public dashboard or developer-controlled server. With DPDash enabled, assessment title, marks, due date, subject/category, source and stable assignment ID are also sent to the DPDash API, and the app reads the connected gradebook and subject list. Without the integration, the only live service connections are the browser's normal login/student-page traffic, your configured SMTP server, and public GitHub release metadata/assets when you explicitly use the separate updater. Installation or dependency repair may also fetch Python packages and Chromium. The updater does not transmit grades, email settings or Keychain values. The DPDash API key is an additional Keychain entry; its account mapping is encrypted in local SQLite.
+The Fernet encryption key and SMTP password are stored in macOS Keychain under the service **Grade Delivery**. Keep the computer, profile and account private, enable FileVault, and store any backups securely. Email providers and recipients can read the email contents. Grade Delivery does not implement end-to-end email encryption. It has no telemetry, public dashboard or developer-controlled server. With DPDash enabled, assessment title, marks, due date, subject/category, source and stable assignment ID are also sent to the DPDash API, and the app reads the connected gradebook and subject list. If assignment sync is separately enabled, the app also reads the assignment list and sends eligible upcoming task titles, subjects, deadlines, supported types, source and stable IDs. No assignment descriptions, marks, feedback or ManageBac credentials are sent to the assignment endpoint. Without the integration, the only live service connections are the browser's normal login/student-page traffic, your configured SMTP server, and public GitHub release metadata/assets when you explicitly use the separate updater. Installation or dependency repair may also fetch Python packages and Chromium. The updater does not transmit grades, email settings or Keychain values. The DPDash API key is an additional Keychain entry; its account mapping is encrypted in local SQLite.
 
 Use a dedicated student account. Display-name verification is not a globally unique identity check, so do not switch accounts inside the dedicated browser. To configure a different student or school, use a separate data directory with the CLI; the existing database's account binding cannot be changed in place. Do not copy your old private project's database into this edition.
 

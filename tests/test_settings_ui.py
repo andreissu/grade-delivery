@@ -9,6 +9,7 @@ from unittest.mock import patch, Mock
 
 from cryptography.fernet import Fernet
 from grade_delivery import settings_service as svc
+from grade_delivery.dpdash import APIError
 from grade_delivery.config import save_settings, load_settings
 from test_core import settings, row
 
@@ -77,12 +78,27 @@ class SettingsServiceTests(unittest.TestCase):
                 config = svc.enable_connection(home, token, result)
                 saved.assert_called_once_with(prior.installation_id, "dpdash-api-key", token)
                 self.assertTrue(config["enabled"])
+                self.assertFalse(config["assignments_enabled"])
+                client.return_value.account.side_effect = [APIError("Missing assignment permissions"), "fictional"]
+                with self.assertRaises(APIError):
+                    svc.set_assignment_sync(home, "fictional", True)
+                self.assertFalse(svc.integration_status(home)["assignments_enabled"])
+                config = svc.set_assignment_sync(home, "fictional", True)
+                self.assertTrue(config["assignments_enabled"])
+                client.return_value.account.assert_called_with(assignments=True)
+                client.return_value.account.reset_mock(side_effect=True)
+                client.return_value.account.return_value = "fictional"
+                self.assertFalse(svc.set_assignment_sync(home, "fictional", False)["assignments_enabled"])
+                client.return_value.account.assert_not_called()
+                self.assertTrue(svc.set_assignment_sync(home, "fictional", True)["assignments_enabled"])
+                client.return_value.add_assignment.assert_not_called()
                 config = svc.save_mapping(home, "fictional", {"Astronomy HL":"1"}, {"1"}, {"Astronomy HL"})
                 self.assertEqual(config["mapping"], {"Astronomy HL":"1"})
                 with self.assertRaises(ValueError):
                     svc.save_mapping(home, "different", {}, {"1"}, {"Astronomy HL"})
                 config = svc.disable_connection(home)
                 self.assertFalse(config["enabled"])
+                self.assertFalse(config["assignments_enabled"])
                 self.assertEqual(config["mapping"], {"Astronomy HL":"1"})
                 client.return_value.add.assert_not_called()
 
@@ -123,6 +139,11 @@ class SettingsScreenTests(unittest.TestCase):
                         app.dpdash()
                         page = app.form_page
                         self.assertIn("fictional", page.connection.cget("text"))
+                        self.assertEqual(page.assignment_state.cget("text"), "Off")
+                        self.assertEqual(page.assignment_button.cget("text"), "Enable assignment sync")
+                        page.set_config({"enabled":True, "account":"fictional", "mapping":{}, "assignments_enabled":True})
+                        self.assertEqual(page.assignment_state.cget("text"), "Enabled")
+                        self.assertEqual(page.assignment_button.cget("text"), "Disable assignment sync")
                         page.render_mapping({"account":"fictional", "subjects":[
                             {"id":"1","name":"Astronomy","level":"HL"}], "rows":[
                             {"subject":"Astronomy HL","level":"HL"}], "mapping": {}})

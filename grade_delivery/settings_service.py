@@ -89,7 +89,8 @@ def enable_connection(home, token, verified):
         if Client(token).account() != verified["account"]:
             raise APIError("DPDash account changed. Verify the key again.")
         keychain_save(settings.installation_id, "dpdash-api-key", token)
-        config = dict(enabled=True, account=verified["account"], mapping=verified["mapping"])
+        config = dict(enabled=True, account=verified["account"], mapping=verified["mapping"],
+                      assignments_enabled=False)
         with store.db:
             store.put("dpdash", config)
         return config
@@ -97,7 +98,24 @@ def enable_connection(home, token, verified):
 
 def disable_connection(home):
     with integration_store(home) as (_, store):
-        config = dict(store.get("dpdash", {}) or {}, enabled=False)
+        config = dict(store.get("dpdash", {}) or {}, enabled=False, assignments_enabled=False)
+        with store.db:
+            store.put("dpdash", config)
+        return config
+
+
+def set_assignment_sync(home, account, enabled):
+    """Explicit assignment consent; enabling verifies the saved key read-only."""
+    from .dpdash import Client, APIError
+    with integration_store(home) as (settings, store):
+        config = store.get("dpdash", {}) or {}
+        if not config.get("enabled") or config.get("account") != account:
+            raise ValueError("DPDash connection changed. Reconnect before changing assignment sync.")
+        if enabled:
+            client = Client(keychain_get(settings.installation_id, "dpdash-api-key"))
+            if client.account(assignments=True) != account:
+                raise APIError("DPDash account changed. Reconnect before sending assignments.")
+        config = dict(config, assignments_enabled=bool(enabled))
         with store.db:
             store.put("dpdash", config)
         return config

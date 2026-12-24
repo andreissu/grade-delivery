@@ -128,7 +128,7 @@ def main():
             if status.get("pending"):
                 print("Definite failures remain queued for later checks, after retry cooldown.")
             from .dpdash import configured_sync
-            sync_ok = configured_sync(store, settings)
+            sync_ok = configured_sync(store, settings, current_rows=rows)
             print("\nCurrent visible grades:")
             for row in sorted((r for r in rows if graded(r)), key=lambda r:(r["subject"],r["title"])):
                 print(f"  {row['subject']} | {row['title']} | {result(row)}")

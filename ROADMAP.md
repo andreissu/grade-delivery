@@ -5,7 +5,7 @@
 Grade Delivery (Sisu's MB Collect) is a free local macOS utility that securely
 retrieves a student's authorised ManageBac assessment records, detects changes,
 and delivers them by email and optionally to the student's existing DPDash
-gradebook. Its job is reliable collection and delivery, not building a second
+gradebook and assignments tab. Its job is reliable collection and delivery, not building a second
 academic dashboard.
 
 No subscription, required hosting, developer-operated student database,
@@ -24,7 +24,12 @@ DPDash integration and email delivery remain supported.
 - Validate the menu bar, timer, login expiry and update/installation experience
   on real Intel and Apple Silicon Macs before promoting a release.
 
-## Next — improve trust and reliability
+## Next — upcoming assignment delivery and reliability
+
+- Separate optional import of upcoming ManageBac tasks into the existing DPDash
+  Assignments tab, using the documented assignment scopes, stable IDs and
+  verified dates/subject mappings. Never change or delete existing tasks;
+  report conflicts and let users manage their tasks in DPDash.
 
 - Better diagnostics for failed authentication, layout changes, rate limits,
   missing dates, SMTP queue issues and DPDash reconciliation, without logging
@@ -38,7 +43,13 @@ DPDash integration and email delivery remain supported.
 - Improve first-run guidance within the existing graphical forms rather than
   requiring Terminal or introducing more settings than users need.
 
-## Later — polish only where there is evidence of need
+## Later — study planning handoff and polish
+
+- Consider a user-reviewed study planning handoff using DPDash’s documented
+  assignment, timetable, calendar and study-block endpoints. Build on a reliable
+  assignment import first. Review study preferences and conflicts, then allow
+  selected study periods to be queued using separately approved planner scopes.
+  No automatic AI API calls, hosted scheduler, or duplicate academic dashboard.
 
 - Accessibility, keyboard navigation, clear error recovery, and a consistent
   native macOS experience.

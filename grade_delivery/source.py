@@ -325,6 +325,7 @@ def check_response(response):
 def collect(page, settings: Settings, limits: list[str] | None = None, *, today=None):
     today = today or date.today()
     found = {}
+    views = {}
     for view in ("past", "upcoming", "overdue"):
         if limits:
             raise Limited(limits[0])
@@ -367,6 +368,10 @@ def collect(page, settings: Settings, limits: list[str] | None = None, *, today=
                 if existing != row:
                     raise Incomplete("Inconsistent task snapshot")
             found[row["id"]] = row
+            views.setdefault(row["id"], set()).add(view)
+    for task_id, row in found.items():
+        # Only a task exclusively in Upcoming is eligible for assignment import.
+        row["upcoming"] = views[task_id] == {"upcoming"}
     if not found:
         raise Incomplete("No class tasks found")
     print(f"Tasks & Deadlines: {sum(bool(r.get('due_date')) for r in found.values())} of {len(found)} task dates read directly.", flush=True)
@@ -409,7 +414,8 @@ def fetch(settings: Settings, profile: Path, *, backfill_dates=False, known_date
             rows = collect(page, settings, limits)
             if backfill_dates:
                 for row in rows:
-                    if not row.get("due_date"):
+                    if not row.get("due_date") and (not row.get("upcoming")
+                            or any(row.get(k) is not None for k in ("mark", "ib", "criteria"))):
                         row["due_date"] = (known_dates or {}).get(row["id"])
                 missing = {r["id"] for r in rows if not r.get("due_date")
                            and any(r.get(k) is not None for k in ("mark", "ib", "criteria"))}

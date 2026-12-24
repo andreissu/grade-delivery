@@ -50,6 +50,7 @@ class CalendarBrowserTests(unittest.TestCase):
                     """<button onclick="this.insertAdjacentHTML('beforebegin', document.querySelector('template').innerHTML); this.remove()">Show More</button>"""
                     '<template>' + card(2, "Dec 18, 5:00 PM") + card(3, "Sep 2, 10:20 AM") + '</template>')
                 rows = collect(page, cfg, today=date(2027, 1, 19))
+                self.assertEqual({r["id"].rsplit("/", 1)[1] for r in rows if r["upcoming"]}, {"4", "5"})
                 self.assertEqual({r["id"].rsplit("/", 1)[1]:r["due_date"] for r in rows}, {
                     "1":"2027-01-12", "2":"2026-12-18", "3":"2026-09-02",
                     "4":"2027-01-20", "5":"2027-02-01", "6":"2026-12-18",
