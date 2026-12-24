@@ -239,7 +239,7 @@ def sync(store, client, account, mapping, notify=print):
         raise APIError("DPDash account changed. Reconnect before sending grades.")
     subjects = client.subjects()
     existing = client.grades()  # fail before writes if reading grades fails
-    counts = dict(added=0, existing=0, skipped=0)
+    counts = dict(added=0, existing=0, skipped=0, unmapped=0)
     rows = [store.unpack(v) for (v,) in store.db.execute("SELECT v FROM tasks")]
     # Always consider the whole current local history, not just email changes.
     for row in sorted(rows, key=lambda r: (r.get("due_date") or "9999", r["id"])):
@@ -249,9 +249,12 @@ def sync(store, client, account, mapping, notify=print):
             counts["existing"] += 1
             continue
         subject = find_subject(row, subjects, mapping)
+        if subject is None:
+            # Unmapped school subjects are outside the connected gradebook,
+            # not a failed sync. Keep them available locally and never guess.
+            counts["unmapped"] += 1
+            continue
         try:
-            if not subject:
-                raise ValueError("Unmatched subject; use DPDash settings to map it.")
             payload = make_payload(row, subject)
         except ValueError as exc:
             counts["skipped"] += 1
@@ -268,7 +271,8 @@ def sync(store, client, account, mapping, notify=print):
         result = client.add(payload)
         counts["existing" if result["duplicate"] else "added"] += 1
         existing.append(result["grade"])
-    notify(f"DPDash: {counts['added']} added, {counts['existing']} already present, {counts['skipped']} skipped.")
+    notify(f"DPDash: {counts['added']} added, {counts['existing']} already present, "
+           f"{counts['unmapped']} ignored (unmapped subjects), {counts['skipped']} skipped for review.")
     return counts
 
 
@@ -324,7 +328,7 @@ def sync_assignments(rows, client, account, mapping, notify=print, *, today=None
     today = today or date.today()
     subjects = client.subjects()
     existing = client.assignments()
-    counts = dict(added=0, existing=0, skipped=0, uncertain=0)
+    counts = dict(added=0, existing=0, skipped=0, unmapped=0, uncertain=0)
     for row in sorted(rows, key=lambda r: (r.get("due_date") or "9999", r["id"])):
         if not row.get("upcoming") or graded(row) or row.get("status") == "Submitted":
             continue
@@ -333,10 +337,11 @@ def sync_assignments(rows, client, account, mapping, notify=print, *, today=None
         if row.get("status") not in {"Pending", "Submit Coursework", "Not Assessed Yet"}:
             counts["uncertain"] += 1
             continue
+        subject = find_subject(row, subjects, mapping)
+        if subject is None:
+            counts["unmapped"] += 1
+            continue
         try:
-            subject = find_subject(row, subjects, mapping)
-            if not subject:
-                raise ValueError("Unmatched subject; use DPDash settings to map it.")
             payload = assignment_payload(row, subject, today)
         except ValueError as exc:
             counts["skipped"] += 1
@@ -354,7 +359,8 @@ def sync_assignments(rows, client, account, mapping, notify=print, *, today=None
             if isinstance(result.get("assignment"), dict):
                 existing.append(result["assignment"])
     notify(f"DPDash assignments: {counts['added']} accepted, {counts['existing']} already present or deleted by you, "
-           f"{counts['skipped']} skipped, {counts['uncertain']} with unsupported status. Open DPDash to apply pending changes.")
+           f"{counts['unmapped']} ignored (unmapped subjects), {counts['skipped']} skipped for review, "
+           f"{counts['uncertain']} with unsupported status. Open DPDash to apply pending changes.")
     return counts
 
 

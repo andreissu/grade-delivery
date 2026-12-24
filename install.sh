@@ -32,7 +32,7 @@ if ! mkdir "$lock" 2>/dev/null; then fail locked "Another installer is running (
 stage=""
 cleanup() { if [[ -n "$stage" ]]; then rm -rf "$stage"; fi; rmdir "$lock" 2>/dev/null || true; }
 trap cleanup EXIT
-version="0.6.0"
+version="0.6.1"
 if [[ -e "$app" ]]; then
   bundle_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")
   if [[ "$bundle_id" != org.grade-delivery.desktop ]]; then fail bundle "Unexpected application at target path."; fi
