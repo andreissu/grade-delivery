@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Ignore unmapped DPDash subjects
+## 0.6.1 — Ignore unmapped DPDash subjects
 
 - Treat unmatched subjects as non-fatal ignored records in both grade and upcoming assignment sync, instead of failing an otherwise successful check or pausing scheduled checks. Report their count separately from records needing review. Keep account, API and duplicate safeguards unchanged.
 
