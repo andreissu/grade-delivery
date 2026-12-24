@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Optional DPDash assignment import
+## 0.6.0 — Optional DPDash assignment import
 
 - Add an independent opt-in for importing current upcoming assignments into DPDash, requiring separate read/write assignment permissions. Existing grade-only keys and settings still work.
 - Reuse the verified ManageBac snapshot and subject mappings; submit only supported, ungraded upcoming tasks with current verified deadlines and minimal metadata.
