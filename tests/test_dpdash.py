@@ -178,7 +178,7 @@ class DPDashTests(unittest.TestCase):
             client=self.setup_client()
             client.grades.return_value=[dict(make_payload(r1,SUBJECT),source=None,external_id=None)]
             result=sync(store,client,"fictional",{},lambda _:None)
-            self.assertEqual(result,{"added":1,"existing":1,"skipped":0})
+            self.assertEqual(result,{"added":1,"existing":1,"skipped":0,"unmapped":0})
             sent=client.add.call_args.args[0]
             self.assertEqual(sent["date"],"2026-11-01")
             client.grades.return_value.append(dict(sent,id="api_fake"))

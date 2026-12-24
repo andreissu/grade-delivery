@@ -1,5 +1,5 @@
 """Fictional assignment tests; no ManageBac or DPDash account is contacted."""
-from datetime import date
+from datetime import date, timedelta
 import unittest
 import tempfile
 from pathlib import Path
@@ -7,7 +7,9 @@ from unittest.mock import Mock, patch
 from grade_delivery.dpdash import (APIError, ASSIGNMENT_SCOPES, SCOPES, Client,
     assignment_payload, configured_sync, sync_assignments)
 from grade_delivery.source import collect, fetch
-from test_core import row, settings
+from grade_delivery.store import Store
+from cryptography.fernet import Fernet
+from test_core import row, settings, SCHOOL
 from test_dpdash import SUBJECT, TOK
 
 TODAY = date(2026, 12, 24)
@@ -90,11 +92,51 @@ class AssignmentTests(unittest.TestCase):
                 upcoming(6, status="Not Assessed Yet"), upcoming(7, due_date=None),
                 upcoming(8, subject="Unmatched"), upcoming(9, due_date="2026-12-20")]
         counts = self.run_sync(rows, client)
-        self.assertEqual(counts, {"added":2, "existing":0, "skipped":3, "uncertain":1})
+        self.assertEqual(counts, {"added":2, "existing":0, "skipped":2, "unmapped":1, "uncertain":1})
         self.assertEqual({call.args[0]["external_id"] for call in client.add_assignment.call_args_list},
                          {"managebac-assessment-1", "managebac-assessment-6"})
         client.add.assert_not_called()
         client.account.assert_called_once_with(assignments=True)
+
+    def test_unmapped_subjects_are_ignored_and_known_assignments_continue(self):
+        client = fake_client()
+        rows = [upcoming(1, subject="Advisory"), upcoming(2, subject="CAS"),
+                upcoming(3, subject="Extended Essay"), upcoming(4, subject="Other"),
+                upcoming(5, title="Known subject")]
+        messages = []
+        result = sync_assignments(rows, client, "fictional", {"Other":"removed-subject"},
+                                  messages.append, today=TODAY)
+        self.assertEqual(result, {"added":1, "existing":0, "skipped":0, "unmapped":4, "uncertain":0})
+        client.add_assignment.assert_called_once()
+        self.assertEqual(client.add_assignment.call_args.args[0]["subject_id"], SUBJECT["id"])
+        self.assertIn("4 ignored (unmapped subjects)", messages[-1])
+
+    def test_check_succeeds_with_ignored_subjects_but_not_real_failures(self):
+        due = (date.today() + timedelta(days=7)).isoformat()
+        cfg = settings()
+        rows = [row(12, task=1, subject="Advisory", due_date=due),
+                row(13, task=2, due_date=due),
+                upcoming(3, subject="CAS", due_date=due),
+                upcoming(4, subject="EE", due_date=due),
+                upcoming(5, title="Known upcoming", due_date=due)]
+        with tempfile.TemporaryDirectory() as tmp, Store(Path(tmp)/"db", Fernet.generate_key().decode(), SCHOOL, cfg.student_name) as store:
+            store.apply(rows, cfg.recipient)
+            store.put("dpdash", {"enabled":True, "account":"fictional", "mapping":{}, "assignments_enabled":True})
+            client = fake_client()
+            client.add.side_effect = lambda p: {"duplicate":False, "grade":dict(p, id="fake-grade")}
+            messages = []
+            with patch("grade_delivery.dpdash.Client", return_value=client), patch("grade_delivery.dpdash.keychain_get"):
+                self.assertTrue(configured_sync(store, cfg, messages.append, current_rows=rows))
+                client.add.assert_called_once()
+                client.add_assignment.assert_called_once()
+                self.assertIn("1 ignored (unmapped subjects)", messages[0])
+                self.assertIn("2 ignored (unmapped subjects)", messages[1])
+                # Missing verified dates for a known subject still need review.
+                self.assertFalse(configured_sync(store, cfg, messages.append,
+                                                 current_rows=[upcoming(6, due_date=None)]))
+                client.add_assignment.side_effect = APIError("fictional API failure")
+                self.assertFalse(configured_sync(store, cfg, messages.append,
+                                                 current_rows=[upcoming(7, due_date=due)]))
 
     def test_repeat_and_changed_deadline_create_only(self):
         client = fake_client()
