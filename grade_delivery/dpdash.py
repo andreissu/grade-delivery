@@ -1,4 +1,4 @@
-"""Opt-in DPDash gradebook integration. No separate background service or shared keys."""
+"""Opt-in DPDash gradebook and assignment integration. No separate background service or shared keys."""
 from __future__ import annotations
 
 import json
@@ -17,6 +17,8 @@ BASE = "https://dpdash-api.madebysisu.workers.dev/api/v1"
 SOURCE = "Grade Delivery"
 USER_AGENT = f"GradeDelivery/{__version__} (+https://github.com/andreissu/grade-delivery)"
 SCOPES = {"grades:write", "subjects:read", "grades:read"}
+ASSIGNMENT_SCOPES = {"assignments:read", "assignments:write"}
+ASSIGNMENT_SCOPE_HINT = "Enable Read assignments and Write assignments on your DPDash key."
 DOCS = "https://dpdash.andreisisu.com/developers/"
 
 
@@ -76,7 +78,9 @@ class Client:
                         if data.get("cloudflare_error") is True and data.get("error_code") == 1010:
                             reason = " Cloudflare blocked the app's client signature (Error 1010). Contact the DPDash administrator."
                         elif code == "insufficient_scope":
-                            reason = " Enable Add grades, Read subjects and Read grades on your API key."
+                            reason = " " + ASSIGNMENT_SCOPE_HINT if path.startswith("/assignments") else " Enable Add grades, Read subjects and Read grades on your API key."
+                        elif code == "too_many_pending_changes":
+                            reason = " Open DPDash to apply pending changes before retrying."
                         elif code in ("invalid_api_key", "revoked_api_key", "missing_api_key"):
                             reason = " Check that the DPDash key is active and correctly copied."
                         elif code == "https_required":
@@ -88,10 +92,12 @@ class Client:
             except (URLError, OSError, ValueError):
                 raise APIError("DPDash connection or response failed; retry on a later check.") from None
 
-    def account(self):
+    def account(self, *, assignments=False):
         info = self.request("/me")
         if not SCOPES <= set(info["key"]["scopes"]):
             raise APIError("Enable Add grades, Read subjects and Read grades on your DPDash key.")
+        if assignments and not ASSIGNMENT_SCOPES <= set(info["key"]["scopes"]):
+            raise APIError(ASSIGNMENT_SCOPE_HINT)
         return info["user"]["username"]
 
     def subjects(self):
@@ -107,6 +113,37 @@ class Client:
                 return rows
             if not chunk:
                 raise APIError("Incomplete DPDash grade list; no import attempted.")
+
+    def assignments(self):
+        rows = []
+        ids = set()
+        while True:
+            page = self.request(f"/assignments?limit=500&offset={len(rows)}")
+            chunk, total = page.get("assignments"), page.get("total")
+            if (not isinstance(chunk, list) or type(total) is not int or total < 0
+                    or any(not isinstance(item, dict) or not isinstance(item.get("id"), str)
+                           or not item["id"] for item in chunk)):
+                raise APIError("Unexpected DPDash assignment list; no assignment import attempted.")
+            for item in chunk:
+                if item["id"] in ids:
+                    raise APIError("Inconsistent DPDash assignment list; no assignment import attempted.")
+                ids.add(item["id"])
+            rows.extend(chunk)
+            if len(rows) == total:
+                return rows
+            if not chunk or len(rows) > total:
+                raise APIError("Incomplete DPDash assignment list; no assignment import attempted.")
+
+    def add_assignment(self, payload):
+        result = self.request("/assignments", payload)
+        if isinstance(result, dict) and isinstance(result.get("duplicate"), bool):
+            if result["duplicate"] and result.get("status") == "deleted_by_user":
+                return result
+            if isinstance(result.get("assignment"), dict) and result["assignment"].get("id"):
+                if result["duplicate"] or (isinstance(result.get("change"), dict)
+                                           and result["change"].get("status") == "pending"):
+                    return result
+        raise APIError("Unexpected DPDash assignment acknowledgement; retry safely later.")
 
     def add(self, payload):
         result = self.request("/grades", payload)
@@ -235,14 +272,106 @@ def sync(store, client, account, mapping, notify=print):
     return counts
 
 
-def configured_sync(store, settings, notify=print):
+def assignment_payload(row, subject, today):
+    due = row.get("due_date")
+    try:
+        parsed = date.fromisoformat(due or "")
+        if parsed.isoformat() != due or not today <= parsed or not 2000 <= parsed.year <= 2100:
+            raise ValueError()
+    except (ValueError, TypeError):
+        raise ValueError("No verified upcoming deadline.") from None
+    title = " ".join(row["title"].split())
+    if (not 1 <= len(title) <= 120 or re.search(r'[<>"`]|&(?:#\w+|[A-Za-z]+);', title)
+            or any(unicodedata.category(c) == "Cc" for c in title)):
+        raise ValueError("Title is unsupported by the DPDash API.")
+    # Use only an exact, supported task type. The API defaults to homework.
+    types = {"quiz", "test", "mock", "homework", "project", "essay", "presentation"}
+    if subject["id"] == "tok":
+        types = {"tok-essay", "tok-exhibition", "draft", "presentation", "homework", "reflection"}
+    elif subject["id"] == "ee":
+        types = {"draft", "research", "reflection", "homework"}
+    elif subject["id"] == "cas":
+        types = {"cas-experience", "cas-project", "reflection", "homework"}
+    kinds = {norm(x) for x in row.get("kind", "").split("·")}
+    matches = {t for t in types if norm(t) in kinds}
+    payload = dict(subject_id=subject["id"], title=title, due=due,
+                   source=SOURCE, external_id=external_id(row))
+    if len(matches) == 1:
+        payload["type"] = matches.pop()
+    return payload
+
+
+def matching_assignment(payload, existing):
+    # Never patch/delete an existing record, even if its deadline changed.
+    for item in existing:
+        if (str(item.get("source") or "").casefold() == SOURCE.casefold()
+                and item.get("external_id") == payload["external_id"]):
+            return "existing" if item.get("due") == payload["due"] else "conflict"
+    matches = [item for item in existing if item.get("subject_id") == payload["subject_id"]
+               and norm(item.get("title")) == norm(payload["title"])]
+    # Distinct known ManageBac IDs identify distinct assignments; manual or
+    # other-source title matches are not safe to duplicate if the date differs.
+    matches = [item for item in matches if not (str(item.get("source") or "").casefold() == SOURCE.casefold()
+                                               and item.get("external_id"))]
+    if any(item.get("due") == payload["due"] for item in matches):
+        return "existing"
+    return "conflict" if matches else None
+
+
+def sync_assignments(rows, client, account, mapping, notify=print, *, today=None):
+    if client.account(assignments=True) != account:
+        raise APIError("DPDash account changed. Reconnect before sending assignments.")
+    today = today or date.today()
+    subjects = client.subjects()
+    existing = client.assignments()
+    counts = dict(added=0, existing=0, skipped=0, uncertain=0)
+    for row in sorted(rows, key=lambda r: (r.get("due_date") or "9999", r["id"])):
+        if not row.get("upcoming") or graded(row) or row.get("status") == "Submitted":
+            continue
+        # Upcoming and visibly ungraded, excluding explicit submissions.
+        # Unassessed tasks may need the student to mark them done in DPDash.
+        if row.get("status") not in {"Pending", "Submit Coursework", "Not Assessed Yet"}:
+            counts["uncertain"] += 1
+            continue
+        try:
+            subject = find_subject(row, subjects, mapping)
+            if not subject:
+                raise ValueError("Unmatched subject; use DPDash settings to map it.")
+            payload = assignment_payload(row, subject, today)
+        except ValueError as exc:
+            counts["skipped"] += 1
+            notify(f"DPDash assignment skipped {row['subject']} | {row['title']}: {exc}")
+            continue
+        match = matching_assignment(payload, existing)
+        if match == "conflict":
+            counts["skipped"] += 1
+            notify(f"DPDash assignment skipped {row['subject']} | {row['title']}: possible existing assignment or changed deadline; review in DPDash.")
+        elif match == "existing":
+            counts["existing"] += 1
+        else:
+            result = client.add_assignment(payload)
+            counts["existing" if result["duplicate"] else "added"] += 1
+            if isinstance(result.get("assignment"), dict):
+                existing.append(result["assignment"])
+    notify(f"DPDash assignments: {counts['added']} accepted, {counts['existing']} already present or deleted by you, "
+           f"{counts['skipped']} skipped, {counts['uncertain']} with unsupported status. Open DPDash to apply pending changes.")
+    return counts
+
+
+def configured_sync(store, settings, notify=print, *, current_rows=None):
     config = store.get("dpdash")
     if not config or not config.get("enabled"):
         return True
     try:
         client = Client(keychain_get(settings.installation_id, "dpdash-api-key"))
         counts = sync(store, client, config["account"], config.get("mapping", {}), notify)
-        return not counts["skipped"]
+        assignment_ok = True
+        if config.get("assignments_enabled") and current_rows is not None:
+            pending_removals = store.get("confirm", {})
+            candidates = [r for r in current_rows if r["id"] not in pending_removals]
+            assignments = sync_assignments(candidates, client, config["account"], config.get("mapping", {}), notify)
+            assignment_ok = not assignments["skipped"]
+        return not counts["skipped"] and assignment_ok
     except APIError as exc:
         notify(f"DPDash sync failed: {exc} Grades remain saved locally; retry on next check.")
     except Exception as exc:

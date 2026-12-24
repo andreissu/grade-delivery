@@ -2,7 +2,7 @@
 
 ## Mission and scope
 
-Grade Delivery is a privacy-first, local-first macOS utility for students authorised to access their own ManageBac assessment records. It collects visible grades and feedback from a dedicated local browser, detects changes, and delivers a personal email digest. Optional DPDash integration reconciles supported grades with the student's own gradebook.
+Grade Delivery is a privacy-first, local-first macOS utility for students authorised to access their own ManageBac assessment records. It collects visible grades and feedback from a dedicated local browser, detects changes, and delivers a personal email digest. Optional DPDash integration reconciles supported grades with the student's own gradebook and, if separately enabled, imports upcoming assignments.
 
 - Treat the current repository, `README.md`, `SECURITY.md`, and `CONTRIBUTING.md` as the source of truth. Inspect the relevant implementation and tests before proposing changes; distinguish observed behaviour from assumptions.
 - Preserve the public edition's local-first design: no required cloud account, developer-controlled student database, telemetry, shared credentials, hosted scraper, or persistent background daemon. Manual checks are the default; explicitly opted-in scheduling is local and limited to the running desktop app.
@@ -46,7 +46,7 @@ Grade Delivery is a privacy-first, local-first macOS utility for students author
 - Keep integration opt-in and account-verified, with verification and subject mapping separate from enabling sync.
 - Preserve personal least-privilege API keys, fixed trusted API origin, verified HTTPS, safe redirect handling and required read-subjects/read-grades/add-grades scopes.
 - Use stable assessment IDs, assignment due dates, unambiguous subject mappings and supported scores; reconcile existing entries and avoid duplicates. Report conflicts and missing fields instead of guessing.
-- Respect the create-only API and do not overwrite or delete existing DPDash grades. Never send teacher feedback or ManageBac credentials to DPDash. Sync failures must not undo successful local collection or email delivery.
+- Keep Grade Delivery create-only even when the API supports updates or deletions. Do not overwrite or delete existing DPDash grades or assignments. Assignment sync requires separate opt-in and `assignments:read`/`assignments:write` permissions, fresh upcoming records and confirmed dates/mappings. Verify the current guide before extending API behaviour. Do not add study blocks until explicitly requested. Never send teacher feedback or ManageBac credentials to DPDash. Sync failures must not undo successful local collection or email delivery.
 
 ### Desktop app, installation and updates
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Optional DPDash assignment import
+
+- Add an independent opt-in for importing current upcoming assignments into DPDash, requiring separate read/write assignment permissions. Existing grade-only keys and settings still work.
+- Reuse the verified ManageBac snapshot and subject mappings; submit only supported, ungraded upcoming tasks with current verified deadlines and minimal metadata.
+- Use the documented paginated API, duplicate-safe creation and pending-change acknowledgement; never overwrite or delete existing assignments.
+- Report accepted, duplicate/deleted, skipped and uncertain-status tasks; open DPDash to apply pending changes. Study-period integration remains a future step.
+
 ## 0.5.2 — macOS menu bar registration
 
 - Use a native desktop launcher which loads the existing Python runtime in the original Finder-registered process, rather than replacing that process with Python.

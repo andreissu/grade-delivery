@@ -332,7 +332,7 @@ class EmailPage(FormPage):
 
 class DPDashPage(FormPage):
     def __init__(self, parent, app, home):
-        super().__init__(parent, app, home, "DPDash integration", "Connect your personal gradebook and manage subject matching.")
+        super().__init__(parent, app, home, "DPDash integration", "Connect your personal gradebook, optionally import upcoming assignments, and manage subject matching.")
         self.config = {}
         self.verified = None
         self.pending_token = None
@@ -368,6 +368,13 @@ class DPDashPage(FormPage):
                    muted=True, wrap=460).pack(anchor="w", pady=(0, 8))
         self.button(self.confirm_card, "Connect & enable sync", self.connect, primary=True)
         self.button(self.confirm_card, "Cancel", self.cancel_verification)
+        assignment_card = self.card("Upcoming assignments", "Optional. Import upcoming ManageBac tasks into the DPDash Assignments tab on successful checks. Existing DPDash tasks will never be edited or deleted.")
+        self.assignment_state = self.label(assignment_card, "Loading…", bold=True, size=12)
+        self.assignment_state.pack(anchor="w", pady=(2, 5))
+        self.label(assignment_card, "Requires assignments:read and assignments:write on your connected key. Upcoming, ungraded tasks with a verified due date and matched subject are imported; review their completion status in DPDash.",
+                   muted=True, wrap=460).pack(anchor="w", pady=(0, 5))
+        self.assignment_button = self.button(assignment_card, "Enable assignment sync", self.toggle_assignments)
+        self.assignment_button.configure(state="disabled")
         self.mapping_card = self.card("Subject mapping", "Refresh to compare your saved ManageBac subjects with your DPDash subjects.")
         self.mapping_area = tk.Frame(self.mapping_card, bg=self.p["paper"])
         self.mapping_area.pack(fill="x")
@@ -382,6 +389,11 @@ class DPDashPage(FormPage):
                                   fg=self.p["green"] if connected else self.p["muted"])
         self.refresh_button.configure(state="normal" if connected else "disabled")
         self.disable_button.configure(state="normal" if connected else "disabled")
+        assignment_enabled = connected and config.get("assignments_enabled", False)
+        self.assignment_state.configure(text="Enabled" if assignment_enabled else "Off",
+                                        fg=self.p["green"] if assignment_enabled else self.p["muted"])
+        self.assignment_button.configure(text="Disable assignment sync" if assignment_enabled else "Enable assignment sync",
+                                         state="normal" if connected else "disabled")
         self.feedback("Connection saved. Refresh subjects to manage mappings." if connected else "Connect whenever you're ready. Email delivery works independently.")
 
     def cancel_verification(self):
@@ -420,15 +432,33 @@ class DPDashPage(FormPage):
             self.token.set("")
             self.set_config(config)
             self.render_mapping(verified)
-            self.feedback("Connected. Run Check grades on the overview to sync missing and new grades.")
+            self.feedback("Connected. Grade sync is enabled; assignment sync is off until you enable it separately.")
         self.job("Saving your verified connection…", lambda home: svc.enable_connection(home, token, verified), done)
+
+    def toggle_assignments(self):
+        if not self.config.get("enabled"):
+            return
+        enable = not self.config.get("assignments_enabled", False)
+        if enable and not messagebox.askyesno(
+                "Enable assignment sync?",
+                "Future manual and enabled scheduled checks will send upcoming assignment titles, subjects, types, due dates and stable task IDs to this DPDash account. Existing DPDash tasks will not be edited or deleted. Continue?",
+                parent=self):
+            return
+        self.cancel_verification()
+        account = self.config["account"]
+        def done(config):
+            self.set_config(config)
+            self.feedback("Assignment sync enabled. The next successful check will import eligible tasks." if enable
+                          else "Assignment sync disabled. Existing DPDash tasks remain unchanged.")
+        self.job("Verifying assignment permissions…" if enable else "Disabling assignment sync…",
+                 lambda home: svc.set_assignment_sync(home, account, enable), done)
 
     def refresh_subjects(self):
         self.cancel_verification()
         self.job("Loading DPDash subjects…", svc.verify_connection, self.render_mapping)
 
     def disconnect(self):
-        if not messagebox.askyesno("Disconnect DPDash?", "Stop future grade sync? Existing grades and email delivery remain unchanged. You can revoke the key in DPDash.",
+        if not messagebox.askyesno("Disconnect DPDash?", "Stop future grade and assignment sync? Existing DPDash records and email delivery remain unchanged. You can revoke the key in DPDash.",
                                    parent=self):
             return
         self.cancel_verification()
@@ -437,7 +467,7 @@ class DPDashPage(FormPage):
                 child.destroy()
             self.mapping_controls = {}
             self.set_config(config)
-            self.feedback("Disconnected. Existing DPDash grades are unchanged.")
+            self.feedback("Disconnected. Existing DPDash grades and assignments are unchanged.")
         self.job("Disconnecting…", svc.disable_connection, done)
 
     def render_mapping(self, result):
