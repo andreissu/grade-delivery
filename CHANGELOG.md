@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add opt-in phone-triggered checks using single-use DPDash pairing, an AC-only macOS power assertion, and reviewed subject percentage-boundary imports.
+
+- Register an explicitly confirmed DPDash connection to hide its Grade Delivery download recommendation. Existing connections register on their next check; unsupported API versions do not interrupt grade or assignment sync.
+
 ## 0.6.1 — Ignore unmapped DPDash subjects
 
 - Treat unmatched subjects as non-fatal ignored records in both grade and upcoming assignment sync, instead of failing an otherwise successful check or pausing scheduled checks. Report their count separately from records needing review. Keep account, API and duplicate safeguards unchanged.

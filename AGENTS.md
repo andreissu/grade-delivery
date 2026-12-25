@@ -63,3 +63,6 @@ Grade Delivery is a privacy-first, local-first macOS utility for students author
 - Use focused commits. Do not publish releases, alter deployment settings, change live account data, or expand the product's collection model unless the maintainer explicitly requests that action.
 
 When these instructions conflict with a requested implementation, explain the conflict and suggest a safe, maintainable alternative. Keep this file aligned with the repository's documented product and security boundaries.
+
+- Phone checks are separately opted in on the Mac using an expiring single-use pairing code and limited DPDash phone credential; only normal noninteractive checks are allowed. Never add arbitrary commands, inbound Mac listeners, or cloud collection. AC-only temporary idle-sleep prevention may be explicitly enabled; never wake a sleeping Mac or override lid closure.
+- Exception to create-only sync: explicitly reviewed grade-boundary import may PATCH a single selected non-TOK subject's seven verified percentage minimums, with separate subjects:write permission. Recheck account, subject and prior values before submission; never infer missing thresholds or modify grades.

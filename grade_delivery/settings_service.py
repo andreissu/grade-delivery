@@ -86,21 +86,43 @@ def enable_connection(home, token, verified):
         prior = store.get("dpdash", {}) or {}
         if prior != verified["prior"]:
             raise ValueError("Connection changed elsewhere. Verify the key again.")
-        if Client(token).account() != verified["account"]:
+        client = Client(token)
+        if client.account() != verified["account"]:
             raise APIError("DPDash account changed. Verify the key again.")
+        # Reconnecting never carries remote execution permission to a new key.
+        (home / "remote-enabled").unlink(missing_ok=True)
         keychain_save(settings.installation_id, "dpdash-api-key", token)
         config = dict(enabled=True, account=verified["account"], mapping=verified["mapping"],
-                      assignments_enabled=False)
+                      assignments_enabled=False, connection_registered=False, remote_enabled=False)
         with store.db:
             store.put("dpdash", config)
+        try:
+            if client.register_connection(True) is True:
+                config["connection_registered"] = True
+                with store.db:
+                    store.put("dpdash", config)
+        except APIError:
+            # Older API versions or network failures must not break connection.
+            pass
         return config
 
 
 def disable_connection(home):
-    with integration_store(home) as (_, store):
-        config = dict(store.get("dpdash", {}) or {}, enabled=False, assignments_enabled=False)
+    from .dpdash import Client, APIError
+    with integration_store(home) as (settings, store):
+        prior = store.get("dpdash", {}) or {}
+        (home / "remote-enabled").unlink(missing_ok=True)
+        config = dict(prior, enabled=False, assignments_enabled=False, connection_registered=False, remote_enabled=False)
+        # Local sync must stop even if DPDash is offline or the key was revoked.
         with store.db:
             store.put("dpdash", config)
+        if prior.get("enabled"):
+            try:
+                client = Client(keychain_get(settings.installation_id, "dpdash-api-key"))
+                if client.account() == prior.get("account"):
+                    client.register_connection(False)
+            except (APIError, ValueError, RuntimeError, OSError):
+                pass  # The user can revoke the key in DPDash to clear its marker.
         return config
 
 

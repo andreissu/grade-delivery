@@ -12,7 +12,7 @@ No required cloud account. No subscription. No developer-controlled grade databa
 
 Open **Configuration** for the student account and email form. Choose Gmail (Google App Password) or Custom SMTP, enter the delivery details, then select **Save changes**. Blank passwords retain existing credentials when the mailbox login is unchanged. **Send test email** sends one fictional message to your saved recipient after changes are saved. Existing school/account identity remains locked to protect local history.
 
-The **DPDash integration** page separates API-key verification from enabling grade sync, with a separate opt-in for upcoming assignments. It also includes a saved connection status, refreshable subject dropdowns, and a disconnect control. Verification and mapping do not upload grades; the next successful check performs sync.
+The **DPDash integration** page separates API-key verification from enabling grade sync, with a separate opt-in for upcoming assignments. It also includes a saved connection status, refreshable subject dropdowns, and a disconnect control. Verification and mapping do not upload grades; the next successful check performs sync. After explicit connection, Grade Delivery sends a boolean registration marker to hide its download recommendation in DPDash. It sends no device name or grade data in this request. Older DPDash APIs may not support registration; regular sync continues. Disconnect locally and revoke the key in DPDash to clear its marker if offline.
 
 ## What you get
 
@@ -72,7 +72,7 @@ The integration reads your DPDash gradebook to avoid reimporting existing entrie
 
 If connecting returns HTTP 403, update to v0.3.1 or later: the client identifies itself as Grade Delivery instead of the default Python client, which Cloudflare may reject. If the error says insufficient scope, enable all three required permissions.
 
-Grade Delivery is create-only: although the updated API supports edits and deletions, edited grades, removals and changed dates of already imported grades must be handled in DPDash itself. Interrupted imports can safely be retried on the next check. API errors do not undo local storage or email delivery. No grade feedback or credentials are sent to DPDash. Disable the integration from the DPDash integration page; revoke its key in DPDash Settings if you no longer use it. See [API documentation](https://dpdash.andreisisu.com/developers/).
+Grade and assignment sync is create-only: although the updated API supports edits and deletions, edited grades, removals and changed dates of already imported grades must be handled in DPDash itself. Interrupted imports can safely be retried on the next check. API errors do not undo local storage or email delivery. No grade feedback or credentials are sent to DPDash. Disable the integration from the DPDash integration page; revoke its key in DPDash Settings if you no longer use it. See [API documentation](https://dpdash.andreisisu.com/developers/).
 
 ### Upcoming assignments (optional)
 
@@ -208,3 +208,11 @@ Offline tests use fictional records and mock SMTP transport. They do not contact
 
 Licensed under the [MIT License](LICENSE). ManageBac and related marks belong to their respective owners. Use is subject to school and platform rules; the software licence does not grant permission to access third-party services.
 
+
+## Phone checks, sleep and grade boundary imports (unreleased)
+
+With the matching DPDash update deployed, open **DPDash integration → Phone checks → Generate pairing code** on the Mac and confirm remote-triggered checks. In your own DPDash account on your phone, paste the five-minute code in the Grade Delivery card. Return the Mac app to Overview and leave it running (the window may be hidden). Tap **Check grades now** on the phone. The Mac polls every 30 seconds; requests expire after 15 minutes. A failed check pauses remote checks until a successful manual check or re-pairing. Login, email and grade sync use the normal noninteractive check rules. One phone per paired API key; generate a new code or disable/revoke the key to remove the old pairing.
+
+**Scheduled checks → Keep Mac awake on AC power** is an independent opt-in, temporary assertion while the app runs. The display can sleep. It does not wake a sleeping Mac, override lid closure or guarantee a browser/Keychain session while locked. An unexpired phone request can be claimed when the Mac resumes. No new server or daemon is installed.
+
+**DPDash integration → Import grade boundaries** requires the additional Change subjects permission. Choose the exact subject and paste all seven verified minimum percentages, ordered by grade 1 through 7 (or labelled rows). Preview old/new values and confirm. Only that subject's boundaries are sent; grades, assignments, categories and other settings are not edited. Open DPDash to apply. Do not infer a scale from individual marks or use raw points; an authoritative full scale must be visible to you.

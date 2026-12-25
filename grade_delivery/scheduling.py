@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import tempfile
 import time
+import subprocess
+import sys
 
 from .config import private_directory
 
@@ -18,9 +20,10 @@ FILENAME = "schedule.json"
 class SchedulePreferences:
     enabled: bool = False
     minutes: int = 60
+    keep_awake: bool = False
 
     def __post_init__(self):
-        if type(self.enabled) is not bool or type(self.minutes) is not int or self.minutes not in INTERVALS:
+        if type(self.enabled) is not bool or type(self.keep_awake) is not bool or type(self.minutes) is not int or self.minutes not in INTERVALS:
             raise ValueError("Invalid schedule preferences.")
 
 
@@ -29,7 +32,7 @@ def load_preferences(home: Path) -> SchedulePreferences:
         data = json.loads((home / FILENAME).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return SchedulePreferences()
-    if not isinstance(data, dict) or set(data) != {"enabled", "minutes"}:
+    if not isinstance(data, dict) or set(data) not in ({"enabled", "minutes"}, {"enabled", "minutes", "keep_awake"}):
         raise ValueError("Invalid schedule preferences.")
     return SchedulePreferences(**data)
 
@@ -40,12 +43,36 @@ def save_preferences(home: Path, preferences: SchedulePreferences):
     fd, name = tempfile.mkstemp(prefix=".schedule-", dir=home)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump({"enabled": preferences.enabled, "minutes": preferences.minutes}, handle)
+            json.dump({"enabled": preferences.enabled, "minutes": preferences.minutes, "keep_awake": preferences.keep_awake}, handle)
             handle.write("\n")
         os.replace(name, home / FILENAME)
     finally:
         if os.path.exists(name):
             os.unlink(name)
+
+
+class PowerAssertion:
+    """Optional AC-only system-sleep assertion; display sleep is untouched.
+
+    caffeinate exits with the parent PID or when disabled. It cannot wake a
+    sleeping Mac, override lid closure or guarantee a locked browser session.
+    """
+    def __init__(self):
+        self.process = None
+        self.error = False
+
+    def set_enabled(self, enabled):
+        self.error = False
+        if self.process and self.process.poll() is None:
+            if enabled:return
+            self.process.terminate()
+        self.process = None
+        if enabled and sys.platform == "darwin":
+            try:
+                self.process = subprocess.Popen(["/usr/bin/caffeinate", "-s", "-w", str(os.getpid())],
+                                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                self.error = True
 
 
 class CheckSchedule:

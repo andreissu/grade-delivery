@@ -41,7 +41,7 @@ class Client:
         self.opener = build_opener(NoRedirect())
         self.last_request = 0.0
 
-    def request(self, path, body=None):
+    def request(self, path, body=None, *, method=None):
         # Sequential requests, no redirect of the Bearer credential.
         for attempt in range(2):
             time.sleep(max(0, 1.05 - (time.monotonic() - self.last_request)))
@@ -53,7 +53,7 @@ class Client:
             }
             if body is not None:
                 headers["Content-Type"] = "application/json"
-            req = Request(BASE + path, headers=headers,
+            req = Request(BASE + path, headers=headers, method=method,
                           data=json.dumps(body, allow_nan=False).encode() if body is not None else None)
             try:
                 with self.opener.open(req, timeout=20) as response:
@@ -92,13 +92,24 @@ class Client:
             except (URLError, OSError, ValueError):
                 raise APIError("DPDash connection or response failed; retry on a later check.") from None
 
-    def account(self, *, assignments=False):
+    def account(self, *, assignments=False, boundaries=False):
         info = self.request("/me")
         if not SCOPES <= set(info["key"]["scopes"]):
             raise APIError("Enable Add grades, Read subjects and Read grades on your DPDash key.")
         if assignments and not ASSIGNMENT_SCOPES <= set(info["key"]["scopes"]):
             raise APIError(ASSIGNMENT_SCOPE_HINT)
+        if boundaries and "subjects:write" not in set(info["key"]["scopes"]):
+            raise APIError("Enable Change subjects on your DPDash API key.")
         return info["user"]["username"]
+
+    def register_connection(self, connected):
+        """Cosmetic registration only; no device identity or grade payload."""
+        if type(connected) is not bool:
+            raise ValueError("Invalid DPDash connection marker.")
+        result = self.request("/integrations/grade-delivery", {"connected": connected})
+        if not isinstance(result, dict) or result.get("registered") is not connected or type(result.get("connected")) is not bool:
+            raise APIError("Unexpected DPDash connection acknowledgement.")
+        return True
 
     def subjects(self):
         return self.request("/subjects")["subjects"]
@@ -377,6 +388,16 @@ def configured_sync(store, settings, notify=print, *, current_rows=None):
             candidates = [r for r in current_rows if r["id"] not in pending_removals]
             assignments = sync_assignments(candidates, client, config["account"], config.get("mapping", {}), notify)
             assignment_ok = not assignments["skipped"]
+        # Register existing installations on the next successful check. This
+        # cosmetic operation never changes collection, mail or sync results.
+        if not config.get("connection_registered"):
+            try:
+                if client.register_connection(True) is True:
+                    with store.db:
+                        store.put("dpdash", dict(config, connection_registered=True))
+            except APIError as exc:
+                if exc.status != 404:
+                    notify("DPDash connection marker unavailable; grade and assignment sync are unaffected.")
         return not counts["skipped"] and assignment_ok
     except APIError as exc:
         notify(f"DPDash sync failed: {exc} Grades remain saved locally; retry on next check.")

@@ -68,16 +68,20 @@ class SettingsServiceTests(unittest.TestCase):
                  patch("grade_delivery.dpdash.Client") as client:
                 client.return_value.account.return_value = "fictional"
                 client.return_value.subjects.return_value = subjects
+                client.return_value.register_connection.return_value = True
                 with svc.integration_store(home) as (_, store):
                     store.apply([row(12)], prior.recipient)
                 result = svc.verify_connection(home, token)
                 self.assertEqual(result["account"], "fictional")
                 self.assertEqual(result["rows"][0]["subject"], "Astronomy HL")
                 saved.assert_not_called()
+                client.return_value.register_connection.assert_not_called()
                 self.assertEqual(svc.integration_status(home), {})
                 config = svc.enable_connection(home, token, result)
                 saved.assert_called_once_with(prior.installation_id, "dpdash-api-key", token)
                 self.assertTrue(config["enabled"])
+                self.assertTrue(config["connection_registered"])
+                client.return_value.register_connection.assert_called_once_with(True)
                 self.assertFalse(config["assignments_enabled"])
                 client.return_value.account.side_effect = [APIError("Missing assignment permissions"), "fictional"]
                 with self.assertRaises(APIError):
@@ -98,6 +102,7 @@ class SettingsServiceTests(unittest.TestCase):
                     svc.save_mapping(home, "different", {}, {"1"}, {"Astronomy HL"})
                 config = svc.disable_connection(home)
                 self.assertFalse(config["enabled"])
+                client.return_value.register_connection.assert_called_with(False)
                 self.assertFalse(config["assignments_enabled"])
                 self.assertEqual(config["mapping"], {"Astronomy HL":"1"})
                 client.return_value.add.assert_not_called()
