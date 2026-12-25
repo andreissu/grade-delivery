@@ -166,12 +166,16 @@ class SchedulePage(FormPage):
         preferences = app.schedule.preferences
         self.enabled = tk.BooleanVar(value=preferences.enabled)
         self.minutes = tk.StringVar(value=str(preferences.minutes))
+        self.keep_awake = tk.BooleanVar(value=preferences.keep_awake)
         card = self.card("Local schedule", "Off by default. Checks use the same visible browser and existing email and DPDash settings.")
         toggle = ttk.Checkbutton(card, text="Enable scheduled grade checks", variable=self.enabled)
         toggle.pack(anchor="w", pady=(0, 10))
         self.controls.append(toggle)
         field, _ = self.field(card, "Interval (minutes)", self.minutes, choices=tuple(map(str, INTERVALS)))
         field.pack(fill="x", pady=(0, 8))
+        power = self.card("Power adapter", "Optional. Prevent automatic system sleep while Grade Delivery is open and the Mac is plugged in. The display can still turn off. Does not wake a sleeping Mac or override lid closure.")
+        check=ttk.Checkbutton(power,text="Keep Mac awake on AC power",variable=self.keep_awake)
+        check.pack(anchor="w");self.controls.append(check)
         limits = self.card("When checks run")
         for detail in (
             "Grade Delivery must remain open on an awake Mac. Use the Grade Delivery menu bar icon to hide the window, check manually or quit.",
@@ -189,7 +193,8 @@ class SchedulePage(FormPage):
     def save(self):
         from .scheduling import SchedulePreferences
         try:
-            candidate = SchedulePreferences(self.enabled.get(), int(self.minutes.get()))
+            candidate = SchedulePreferences(self.enabled.get(), int(self.minutes.get()), self.keep_awake.get())
+            if candidate.keep_awake and not self.app.schedule.preferences.keep_awake and not messagebox.askyesno("Keep Mac awake?", "This uses macOS’s temporary AC-only power assertion while Grade Delivery is open and may increase energy use. It never wakes a sleeping Mac.",parent=self):return
             if candidate.enabled:
                 load_settings(self.home)
                 if candidate != self.app.schedule.preferences and not messagebox.askyesno(
@@ -203,7 +208,7 @@ class SchedulePage(FormPage):
             self.feedback("Save a valid account configuration first, then select a supported interval.", True)
             return
         self.feedback("Schedule saved. Return to Overview to allow checks to run." if candidate.enabled
-                      else "Scheduled checks disabled.")
+                      else "Scheduled checks disabled." + (" Keep-awake is enabled on AC power." if candidate.keep_awake else ""))
 
 
 class EmailPage(FormPage):
@@ -375,6 +380,11 @@ class DPDashPage(FormPage):
                    muted=True, wrap=460).pack(anchor="w", pady=(0, 5))
         self.assignment_button = self.button(assignment_card, "Enable assignment sync", self.toggle_assignments)
         self.assignment_button.configure(state="disabled")
+        remote_card = self.card("Phone checks", "Optional. Pair one phone with a one-time code. The app must remain open and your school must permit remote-requested checks. No grade data is sent through the control channel.")
+        self.button(remote_card, "Generate pairing code", self.pair_phone)
+        self.button(remote_card, "Disable phone checks", self.disable_phone)
+        boundaries = self.card("Grade boundaries", "Import a verified subject percentage scale. Preview changes before sending them to DPDash.")
+        self.button(boundaries, "Import grade boundaries", lambda: self.app.show_form(BoundaryPage))
         self.mapping_card = self.card("Subject mapping", "Refresh to compare your saved ManageBac subjects with your DPDash subjects.")
         self.mapping_area = tk.Frame(self.mapping_card, bg=self.p["paper"])
         self.mapping_area.pack(fill="x")
@@ -470,6 +480,29 @@ class DPDashPage(FormPage):
             self.feedback("Disconnected locally. Existing DPDash records are unchanged. Revoke the old key in DPDash if its connection marker remains.")
         self.job("Disconnecting…", svc.disable_connection, done)
 
+    def pair_phone(self):
+        from .remote import pair
+        if not self.config.get("enabled"):
+            self.feedback("Connect DPDash first.",True);return
+        if not messagebox.askyesno("Enable phone-triggered checks?", "Allow the paired device to request normal, noninteractive checks, including your configured email and DPDash sync. Generate a new code to replace the previous pairing. Make sure your school and ManageBac permit this use.",parent=self):return
+        def done(code):
+            self.app.remote_paused=False
+            # Code is never put in logs or settings: show a copyable, transient field.
+            win=tk.Toplevel(self);win.title("Pair your phone");win.transient(self.winfo_toplevel());win.resizable(False,False)
+            tk.Label(win,text="Open DPDash on your phone and paste this one-time code. It expires in 5 minutes.",wraplength=400,padx=15,pady=12).pack()
+            val=tk.StringVar(value=code);entry=ttk.Entry(win,textvariable=val,width=53,state="readonly");entry.pack(padx=15,pady=5)
+            def copy():
+                self.clipboard_clear();self.clipboard_append(code)
+            ttk.Button(win,text="Copy code",command=copy).pack(pady=5)
+            ttk.Button(win,text="Done",command=win.destroy).pack(pady=8)
+            win.after(300000,lambda:win.destroy() if win.winfo_exists() else None)
+            self.feedback("Phone checks enabled. Pair in DPDash and return to Overview.")
+        self.job("Generating pairing code…",pair,done)
+
+    def disable_phone(self):
+        from .remote import disable
+        self.job("Disabling phone checks…",disable,lambda ok:self.feedback("Phone checks disabled." if ok else "Disabled locally. Revoke the key in DPDash to invalidate the remote credential."))
+
     def render_mapping(self, result):
         for child in self.mapping_area.winfo_children():
             child.destroy()
@@ -515,3 +548,48 @@ class DPDashPage(FormPage):
         self.job("Saving subject mappings…", lambda home: svc.save_mapping(
             home, result["account"], mapping, allowed_ids, names),
             lambda config: (self.set_config(config), self.feedback("Subject mappings saved. They will be used on your next check.")))
+
+ 
+class BoundaryPage(FormPage):
+    def __init__(self, parent, app, home):
+        super().__init__(parent, app, home, "Import grade boundaries", "Copy the complete minimum percentage scale from an authorised source. Existing grades are not edited.")
+        self.rows = []
+        self.selected = tk.StringVar()
+        self.values = tk.StringVar()
+        card = self.card("Subject and scale", "Requires Change subjects permission. Enter seven lower thresholds, grades 1 through 7, separated by commas. Do not enter raw marks or guess missing thresholds.")
+        field, self.combo = self.field(card, "DPDash subject", self.selected, choices=[])
+        field.pack(fill="x", pady=6)
+        field, _ = self.field(card, "Minimum percentages (1 → 7)", self.values)
+        field.pack(fill="x", pady=6)
+        self.preview_button = self.button(self.actions, "Preview import", self.review, primary=True)
+        self.button(self.actions, "Back", app.dpdash, side="right")
+        self.wire_scroll()
+        from .boundaries import subjects
+        self.job("Loading subjects…", subjects, self.loaded)
+
+    def loaded(self, rows):
+        self.rows = rows
+        self.combo.configure(values=[f"{s['name']} · {s.get('level') or ''} [{i+1}]" for i, s in enumerate(rows)])
+        if rows:
+            self.combo.current(0)
+        self.feedback("Select a subject and enter the seven verified thresholds." if rows else "No eligible subjects.")
+
+    def review(self):
+        from .boundaries import parse, preview, apply
+        i = self.combo.current()
+        if i < 0:
+            self.feedback("Choose a subject first.", True)
+            return
+        try:
+            values = parse(self.values.get())
+        except ValueError as exc:
+            self.feedback(str(exc), True)
+            return
+        selected = self.rows[i]
+        def confirm(reviewed):
+            lines = [f"Grade {n}: {reviewed['old'][str(n)]:g}% → {reviewed['new'][str(n)]:g}%" for n in range(7, 0, -1)]
+            if messagebox.askyesno("Confirm boundary import", reviewed["name"] + " · " + str(reviewed["level"] or "") + "\n\n" + "\n".join(lines) + "\n\nReplace this subject's grade boundaries?", parent=self):
+                self.job("Sending reviewed boundaries…", lambda home: apply(home, reviewed), self.feedback)
+            else:
+                self.feedback("Cancelled. No changes sent.")
+        self.job("Reading current boundaries…", lambda home: preview(home, selected, values), confirm)

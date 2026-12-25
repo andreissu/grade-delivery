@@ -89,9 +89,11 @@ def enable_connection(home, token, verified):
         client = Client(token)
         if client.account() != verified["account"]:
             raise APIError("DPDash account changed. Verify the key again.")
+        # Reconnecting never carries remote execution permission to a new key.
+        (home / "remote-enabled").unlink(missing_ok=True)
         keychain_save(settings.installation_id, "dpdash-api-key", token)
         config = dict(enabled=True, account=verified["account"], mapping=verified["mapping"],
-                      assignments_enabled=False, connection_registered=False)
+                      assignments_enabled=False, connection_registered=False, remote_enabled=False)
         with store.db:
             store.put("dpdash", config)
         try:
@@ -109,7 +111,8 @@ def disable_connection(home):
     from .dpdash import Client, APIError
     with integration_store(home) as (settings, store):
         prior = store.get("dpdash", {}) or {}
-        config = dict(prior, enabled=False, assignments_enabled=False, connection_registered=False)
+        (home / "remote-enabled").unlink(missing_ok=True)
+        config = dict(prior, enabled=False, assignments_enabled=False, connection_registered=False, remote_enabled=False)
         # Local sync must stop even if DPDash is offline or the key was revoked.
         with store.db:
             store.put("dpdash", config)

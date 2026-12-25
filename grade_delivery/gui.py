@@ -24,6 +24,10 @@ class App:
             preferences=SchedulePreferences()
             self.schedule_error=True
         self.schedule=CheckSchedule(preferences)
+        from .scheduling import PowerAssertion
+        self.power=PowerAssertion()
+        self.power.set_enabled(preferences.keep_awake)
+        self.remote_paused=False
         root.title("Grade Delivery")
         root.geometry("1000x680")
         root.minsize(820,570)
@@ -101,6 +105,7 @@ class App:
         self.overview()
         root.after(100,self.poll)
         self.schedule_tick()
+        root.after(3000,self.remote_tick)
     def install_menu_bar(self):
         from .menu_bar import MenuBar
         try:
@@ -143,6 +148,7 @@ class App:
     def save_schedule(self, preferences):
         save_preferences(DEFAULT_HOME, preferences)
         self.schedule.configure(preferences)
+        self.power.set_enabled(preferences.keep_awake)
         self.schedule_error=False
         self.update_schedule_status()
 
@@ -159,6 +165,23 @@ class App:
                 self.schedule.finished(False)
         self.update_schedule_status()
         self.root.after(1000,self.schedule_tick)
+
+    def remote_tick(self):
+        # Poll only while explicitly paired, idle, and no unsaved form is open.
+        # The same local lock and noninteractive collector are retained.
+        if not self.busy and self.form_page is None and not self.remote_paused and (DEFAULT_HOME/"remote-enabled").is_file():
+            self.set_busy(True)
+            def poll_remote():
+                from .remote import claim
+                from .dpdash import APIError
+                try:
+                    self.events.put(("remote", claim(DEFAULT_HOME)))
+                except APIError as exc:
+                    self.events.put(("remote_error", exc.status in (401,403,404)))
+                except Exception:
+                    self.events.put(("remote_error", False))
+            threading.Thread(target=poll_remote,daemon=True).start()
+        self.root.after(30000,self.remote_tick)
 
     def open_updater(self):
         from pathlib import Path
@@ -225,9 +248,10 @@ class App:
             if self.menu_bar:
                 self.menu_bar.close()
                 self.menu_bar=None
+            self.power.set_enabled(False)
             self.root.destroy()
             return True
-    def run(self,command, *, scheduled=False):
+    def run(self,command, *, scheduled=False, remote_id=None):
         if self.busy:return
         if not (DEFAULT_HOME/"settings.json").exists():
             if scheduled:
@@ -237,6 +261,8 @@ class App:
             return
         if scheduled and (command!="check" or not self.schedule.due() or self.form_page is not None):
             return
+        if remote_id is not None and (command!="check" or self.form_page is not None or not (DEFAULT_HOME/"remote-enabled").is_file()):
+            return
         self.active_command=command
         if command=="check":
             self.schedule.started()
@@ -244,16 +270,21 @@ class App:
         self.heading.set("Overview");self.section.set("Check results" if command=="check" else "Email test");self.clear()
         self.set_busy(True)
         self.update_schedule_status()
-        self.append("\n"+("Scheduled check…" if scheduled else "Checking grades…" if command=="check" else "Sending fictional test email…")+"\n")
+        self.append("\n"+("Phone-requested check…" if remote_id else "Scheduled check…" if scheduled else "Checking grades…" if command=="check" else "Sending fictional test email…")+"\n")
         def worker():
             try:
                 args=[sys.executable,"-u","-m","grade_delivery"]
-                if scheduled:args.append("--scheduled")
+                if scheduled or remote_id:args.append("--scheduled")
                 args.append(command)
                 p=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,stdin=subprocess.DEVNULL)
                 with p.stdout:
                     for line in p.stdout:self.events.put(("line",line))
-                self.events.put(("done",p.wait()))
+                result=p.wait()
+                if remote_id:
+                    from .remote import finish
+                    try:finish(DEFAULT_HOME,remote_id,result==0)
+                    except Exception:self.events.put(("line","Remote completion could not be reported; the request will expire.\n"))
+                self.events.put(("done",result))
             except Exception as e:
                 self.events.put(("line","Operation failed: "+type(e).__name__+"\n"));self.events.put(("done",1))
         threading.Thread(target=worker,daemon=True).start()
@@ -262,9 +293,16 @@ class App:
             while True:
                 kind,value=self.events.get_nowait()
                 if kind=="line":self.append(value)
+                elif kind in ("remote","remote_error"):
+                    self.set_busy(False)
+                    if kind=="remote" and value:
+                        self.run("check",remote_id=value)
+                    elif kind=="remote_error" and value:
+                        self.remote_paused=True
                 else:
                     self.append("\n"+("Finished." if value==0 else "Stopped. Review the message above.")+"\n")
                     if self.active_command=="check":
+                        self.remote_paused=value!=0
                         self.schedule.finished(value==0)
                         self.update_schedule_status()
                         if self.schedule.paused:

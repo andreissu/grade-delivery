@@ -23,3 +23,6 @@ Use GitHub's private vulnerability reporting feature if enabled. If it is unavai
 
 Never attach real records to support requests. If credentials are exposed, revoke them with the provider and follow the school's incident procedure.
 
+
+- Opt-in phone checks use the existing DPDash Worker and D1, a single-use five-minute pairing code and a revocable phone token; neither grants access to the gradebook or credentials. Only request state, time and device heartbeat are sent via the remote control channel. The paired phone can trigger the normal configured collection/email/sync workflow. Disable locally and unpair or revoke the key to invalidate server access. AC-only sleep prevention uses a temporary macOS assertion, not a persistent power setting.
+- Explicit boundary imports update only a selected subject's verified percentage scale after review, using the existing account-checked key and additional subject-write scope. No automatic extraction or guessing of scales.
