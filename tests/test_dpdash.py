@@ -43,6 +43,17 @@ class DPDashTests(unittest.TestCase):
         self.assertEqual(req.get_header("Content-type"), "application/json")
         self.assertEqual(req.get_method(),"POST")
 
+    def test_register_connection_only_sends_boolean_and_checks_ack(self):
+        c=Client("dpd_"+"a"*43)
+        with patch.object(c, "request", return_value={"registered":True,"connected":True}) as request:
+            self.assertTrue(c.register_connection(True))
+            request.assert_called_once_with("/integrations/grade-delivery", {"connected":True})
+        with patch.object(c, "request", return_value={"registered":False,"connected":True}):
+            self.assertTrue(c.register_connection(False))
+        with patch.object(c, "request", return_value={"registered":True,"connected":"true"}):
+            with self.assertRaises(APIError): c.register_connection(True)
+        with self.assertRaises(ValueError): c.register_connection("true")
+
     def test_cloudflare_403_diagnostic_is_safe(self):
         c=Client("dpd_"+"a"*43)
         c.opener=Mock()

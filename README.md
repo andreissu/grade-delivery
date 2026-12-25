@@ -12,7 +12,7 @@ No required cloud account. No subscription. No developer-controlled grade databa
 
 Open **Configuration** for the student account and email form. Choose Gmail (Google App Password) or Custom SMTP, enter the delivery details, then select **Save changes**. Blank passwords retain existing credentials when the mailbox login is unchanged. **Send test email** sends one fictional message to your saved recipient after changes are saved. Existing school/account identity remains locked to protect local history.
 
-The **DPDash integration** page separates API-key verification from enabling grade sync, with a separate opt-in for upcoming assignments. It also includes a saved connection status, refreshable subject dropdowns, and a disconnect control. Verification and mapping do not upload grades; the next successful check performs sync.
+The **DPDash integration** page separates API-key verification from enabling grade sync, with a separate opt-in for upcoming assignments. It also includes a saved connection status, refreshable subject dropdowns, and a disconnect control. Verification and mapping do not upload grades; the next successful check performs sync. After explicit connection, Grade Delivery sends a boolean registration marker to hide its download recommendation in DPDash. It sends no device name or grade data in this request. Older DPDash APIs may not support registration; regular sync continues. Disconnect locally and revoke the key in DPDash to clear its marker if offline.
 
 ## What you get
 

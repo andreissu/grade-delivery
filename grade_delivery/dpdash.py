@@ -100,6 +100,15 @@ class Client:
             raise APIError(ASSIGNMENT_SCOPE_HINT)
         return info["user"]["username"]
 
+    def register_connection(self, connected):
+        """Cosmetic registration only; no device identity or grade payload."""
+        if type(connected) is not bool:
+            raise ValueError("Invalid DPDash connection marker.")
+        result = self.request("/integrations/grade-delivery", {"connected": connected})
+        if not isinstance(result, dict) or result.get("registered") is not connected or type(result.get("connected")) is not bool:
+            raise APIError("Unexpected DPDash connection acknowledgement.")
+        return True
+
     def subjects(self):
         return self.request("/subjects")["subjects"]
 
@@ -377,6 +386,16 @@ def configured_sync(store, settings, notify=print, *, current_rows=None):
             candidates = [r for r in current_rows if r["id"] not in pending_removals]
             assignments = sync_assignments(candidates, client, config["account"], config.get("mapping", {}), notify)
             assignment_ok = not assignments["skipped"]
+        # Register existing installations on the next successful check. This
+        # cosmetic operation never changes collection, mail or sync results.
+        if not config.get("connection_registered"):
+            try:
+                if client.register_connection(True) is True:
+                    with store.db:
+                        store.put("dpdash", dict(config, connection_registered=True))
+            except APIError as exc:
+                if exc.status != 404:
+                    notify("DPDash connection marker unavailable; grade and assignment sync are unaffected.")
         return not counts["skipped"] and assignment_ok
     except APIError as exc:
         notify(f"DPDash sync failed: {exc} Grades remain saved locally; retry on next check.")

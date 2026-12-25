@@ -364,7 +364,7 @@ class DPDashPage(FormPage):
         self.confirm_text = self.label(self.confirm_card, "", wrap=460, bold=True)
         self.confirm_text.pack(anchor="w", pady=(4, 5))
         self.label(self.confirm_card,
-                   "On your next manual grade check, assignment titles, marks and due dates will be sent to this account, including missing historical grades.",
+                   "Confirming sends a connection marker to DPDash to hide its download recommendation. On your next check, eligible titles, marks and due dates will be synced.",
                    muted=True, wrap=460).pack(anchor="w", pady=(0, 8))
         self.button(self.confirm_card, "Connect & enable sync", self.connect, primary=True)
         self.button(self.confirm_card, "Cancel", self.cancel_verification)
@@ -467,7 +467,7 @@ class DPDashPage(FormPage):
                 child.destroy()
             self.mapping_controls = {}
             self.set_config(config)
-            self.feedback("Disconnected. Existing DPDash grades and assignments are unchanged.")
+            self.feedback("Disconnected locally. Existing DPDash records are unchanged. Revoke the old key in DPDash if its connection marker remains.")
         self.job("Disconnecting…", svc.disable_connection, done)
 
     def render_mapping(self, result):
