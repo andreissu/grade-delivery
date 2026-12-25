@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 — Phone checks, sleep handling and grade boundaries
 
 - Add opt-in phone-triggered checks using single-use DPDash pairing, an AC-only macOS power assertion, and reviewed subject percentage-boundary imports.
 

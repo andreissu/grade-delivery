@@ -6,7 +6,7 @@ Grade Delivery is a private, local-first macOS utility for students who are auth
 
 No required cloud account. No subscription. No developer-controlled grade database. Manual checks are the default; optional local scheduling runs only while the desktop app is open. DPDash is optional and remains the separate academic dashboard. See the [product roadmap](ROADMAP.md).
 
-> **Early release (v0.6.1):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
+> **Early release (v0.7.0):** The original collector has worked on one school's English-language student interface. This generalised edition passes offline regression tests, but has not yet been live-tested on macOS or across different school layouts. Check that your school and ManageBac permit the intended use before installing. Not affiliated with or endorsed by ManageBac or Faria Education Group.
 
 ### Desktop settings
 
@@ -209,7 +209,7 @@ Offline tests use fictional records and mock SMTP transport. They do not contact
 Licensed under the [MIT License](LICENSE). ManageBac and related marks belong to their respective owners. Use is subject to school and platform rules; the software licence does not grant permission to access third-party services.
 
 
-## Phone checks, sleep and grade boundary imports (unreleased)
+## Phone checks, sleep and grade boundary imports
 
 With the matching DPDash update deployed, open **DPDash integration → Phone checks → Generate pairing code** on the Mac and confirm remote-triggered checks. In your own DPDash account on your phone, paste the five-minute code in the Grade Delivery card. Return the Mac app to Overview and leave it running (the window may be hidden). Tap **Check grades now** on the phone. The Mac polls every 30 seconds; requests expire after 15 minutes. A failed check pauses remote checks until a successful manual check or re-pairing. Login, email and grade sync use the normal noninteractive check rules. One phone per paired API key; generate a new code or disable/revoke the key to remove the old pairing.
 
