@@ -6,6 +6,9 @@ from tools.native_launcher import build as build_native
 ROOT=Path(__file__).resolve().parents[1]
 def main():
     version=next(n.value.value for n in ast.parse((ROOT/"grade_delivery/__init__.py").read_text()).body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="__version__" for t in n.targets))
+    installer = (ROOT / "install.sh").read_text()
+    if f'version="{version}"' not in installer.splitlines():
+        raise ValueError("Installer version must match grade_delivery.__version__.")
     out=ROOT/"dist";out.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         base=Path(tmp)/"grade-delivery";base.mkdir()
